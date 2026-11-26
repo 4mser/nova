@@ -4,13 +4,14 @@ Entra la grilla de cada foto (libre, ocupado, peligro: centros de celda del núc
 llevada al marco común con su pose (depto/registrar.py: en_comun). Sale una grilla por pieza con un estado por
 celda y la cuenta de evidencia que lo sostiene.
 
-Reglas (acordadas con Astra el 26-11, antes de ver datos):
+Reglas (planteadas con Astra el 26-11, antes de ver datos):
 - Cada foto vota una vez por celda, aunque el núcleo entregue 4 subpuntos por celda.
 - Libre resta 1 y ocupado suma 2: una vista ocupada le gana a una libre, pero tres libres le ganan a una ocupada.
   En la v0 (mapa_vivo) lo ocupado ganaba siempre; eso dejaba las celdas que una sola foto vio mal como muebles.
-- Libre solo con al menos dos fotos que lo vean libre (min_fotos_libre). min_puntos_libre exige además fotos
-  desde puntos de captura distintos (A, B, C); se mide aparte porque una ronda desde un solo punto repite el sesgo
-  de la misma posición.
+- Libre solo con al menos dos fotos que lo vean libre (min_fotos_libre = 2, como dice el informe: «dos vistas»).
+- SIN DECIDIR: la nota del acuerdo con Astra dice «dos puntos de captura» (A, B, C), no dos fotos. Está como
+  opción (min_puntos_libre = 2, --min-puntos-libre 2) pero no es el valor por defecto: con una ronda desde un
+  solo punto deja 0 m² libres. Lo decide Benja.
 - El peligro veta: una sola foto que vea peligro en una celda la deja como peligro.
 """
 import numpy as np

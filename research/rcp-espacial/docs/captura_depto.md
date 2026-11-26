@@ -25,7 +25,9 @@ tiempo real: primero se sacan todas las fotos y después se procesan. Solo fotos
    el 45–50 % mínimo. Así que conviene, porque más traslape ayuda a registrar.
 3. **Puntos B y C**, a 0,6–1,0 m de A, marcados con cinta. Desde cada uno, 3 fotos que compartan cerca de dos
    tercios de lo que ven con alguna foto de la ronda, con las patas de los muebles a la vista. Es la
-   traslación que la ronda no tiene.
+   traslación que la ronda no tiene. **Al menos una foto desde B y una desde C tienen que mostrar la cinta de
+   A:** la ronda nunca ve el piso bajo tus pies, y en la cocina del 26-11 ese hueco de 0,73 m² fue justo lo que
+   impidió encontrar una zona de RCP de 2,0 × 1,3 m.
 4. **Huincha:** la altura del celular en A, B y C; las distancias A–B, A–C y B–C; el largo de las paredes de
    la pieza (entre esquinas); y la distancia de los muebles grandes a la pared más cercana.
 
