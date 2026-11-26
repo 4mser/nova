@@ -1,0 +1,509 @@
+\chapter{El sistema: el mundo, las personas y el aviso}\label{cap:recorrido}
+
+Este capítulo muestra el sistema entero tal como quedó el 26-11-2026. Primero arma el modelo del mundo,
+sin personas. Después verifica a las personas: las sigue en vivo, cada una con su posición y sus signos
+vitales, y un monitor vigila esos signos. Si alguien entra en paro, el generador de problemas decide quién
+comprime, quién trae el DEA y quién releva, y avisa a los colaboradores. El sistema no llama a los servicios
+de emergencia: está pensado para actuar en el momento con los colaboradores que hay en el lugar.
+
+\section{La solución completa}\label{sec:solucion}
+
+\IfFileExists{cap/fig_solucion.tex}{La \cref{fig:solucion}}{La figura de la solución, a colores,}
+muestra la solución con los algoritmos de cada bloque. La entrada son los datos de
+NOVA Station: dos cámaras RGB-D Gemini 336, un LiDAR Mid-360, el kit médico por Bluetooth y el reloj de
+cada persona. Con ellos se arma primero el modelo del mundo (Mask2Former, el recorte de las personas,
+MoGe-2 con la escala anclada a la profundidad de la Gemini y el núcleo geométrico), que termina en el grafo
+del estado del mundo. Después se verifica a las personas: YOLO-pose, ByteTrack y la re-identificación
+siguen a cada una en el video y dan su posición 3D en el marco del piso, y el reloj asociado a cada gemelo
+da sus signos vitales. El monitor aplica las reglas de NOVA y, si detecta una sospecha de paro, el
+generador de problemas, con la estructura de ContextMatters escrita en código, genera, resuelve, comprueba
+y relaja la meta de $G_0$ a $G_3$. Los avisos van a los colaboradores: instrucciones con rol, Notife, voz y
+el evento a NOVA.
+
+La versión del 7 de diciembre es más arcaica, y cada bloque de la figura dice si entra en ella. En la v0,
+el mundo sale de fotos guiadas del celular en vez de las cámaras de la estación, y la escala la pone MoGe-2
+sola; las personas, el reloj y la cámara de seguimiento pueden ser simulados, con los mismos mensajes. El
+resto del capítulo baja al detalle: la \cref{fig:arquitectura} muestra las capas con sus pasos y su estado,
+la \cref{fig:recorrido} sigue una foto paso a paso y la \cref{tab:pasos} dice qué hace cada uno de los 37
+pasos y dónde está en el código.
+
+\IfFileExists{cap/fig_solucion.tex}{\input{cap/fig_solucion}}{}
+
+\section{Tres capas}\label{sec:capas}
+
+Los cinco bloques de la \IfFileExists{cap/fig_solucion.tex}{\cref{fig:solucion}}{figura de la solución} se
+agrupan en tres capas: el bloque~1 es el modelo del mundo; los bloques~2 y~3, verificar a las personas y
+vigilar sus signos, y los bloques~4 y~5, el generador de problemas y los avisos.
+
+\begin{description}[leftmargin=0pt,itemsep=4pt]
+  \item[El modelo del mundo (pasos 1 a 29).] Se arma con fotos guiadas del celular, nunca con video, una vez
+    por ronda. En Kaggle corre primero Mask2Former, que le pone una clase a cada píxel y marca a las
+    personas. Su máscara se agranda y se rellena de gris, y MoGe-2 recibe la foto sin personas. Lo que
+    tapaba una persona queda inválido y en el mapa es desconocido, nunca libre. El núcleo del PC encuentra
+    el piso, arma la grilla de 5~cm y las zonas de RCP, y escribe el estado y el grafo del mundo. Al final,
+    el mapa de la ronda une todas las fotos.
+  \item[Verificar a las personas (pasos 30 a 34).] Corre aparte y no espera al mundo. La cámara de seguimiento usa
+    video solo para seguir a las personas en vivo, nunca para el mapa, y da la posición 3D de cada una en
+    el marco del piso. El reloj de cada persona da sus signos vitales, pero no su posición: el reloj se une
+    a la persona que sigue la cámara con NFC o QR al iniciar sesión, y más adelante con anclas UWB. Con eso
+    se arman los gemelos, y un monitor con las reglas de NOVA detecta la sospecha de paro.
+  \item[El generador de problemas y los avisos (pasos 35 a 37).] Es el orquestador: un generador de
+    problemas al estilo de ContextMatters, escrito en código y sin LLM en la v0. Con el mundo y los gemelos
+    arma el problema, elige la meta más completa que se puede cumplir, de $G_0$ a $G_3$, y reparte los
+    roles: comprime, trae el DEA y releva. Los avisos van a los colaboradores: instrucciones con rol a los
+    que están cerca, difusión por Notife a todos, voz en la sala y el evento \texttt{sospecha\_paro} a
+    NOVA. Notife difunde desde la central, en un solo sentido.
+\end{description}
+
+Cada bloque de la \cref{fig:arquitectura} lleva su estado, con las etiquetas de los planos de NOVA
+Station: \est{EN USO} corre hoy con datos reales; \est{SIMULADO} tiene código y se probó con datos
+simulados; \est{DISEÑO} está definido pero no tiene código; \est{PLAN} queda para después. La versión del 7
+de diciembre, más arcaica que la final, lleva todo lo que no es \est{PLAN}: lo que está en diseño es lo que
+falta construir antes de esa fecha, y en la v0 el reloj puede ser un simulador que manda los mismos
+mensajes.
+
+\begin{figure}[p]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    node distance=4.5mm]
+  \coordinate (ax) at (3.3,0);
+  \coordinate (bx) at (12.0,0);
+  % ---- A. el modelo del mundo ----
+  \node[rotulo, font=\small\bfseries, anchor=west] at (0.05,0.25) {A. El modelo del mundo (fotos)};
+  \node[proceso=6.2cm, anchor=north] (a1) at (3.3,-0.2) {\textbf{Celular} (1--6). La flecha guía la toma y
+    sale una foto completa con rumbo y cabeceo. \est{EN USO}};
+  \node[proceso=6.2cm, below=of a1] (a2) {\textbf{PC, servidor} (7--11). Guarda la foto, la pone en cola,
+    calcula la toma siguiente y la sube a Kaggle. \est{EN USO}};
+  \node[proceso=6.2cm, below=of a2] (a3) {\textbf{Kaggle} (12--13). Mask2Former primero: una clase por
+    píxel y la máscara de las personas. \est{EN USO}};
+  \node[proceso=6.2cm, below=of a3] (a4) {\textbf{Kaggle} (14). Recorta a las personas: la máscara se
+    agranda 8×6~píxeles y se rellena de gris 127. \est{SIMULADO}};
+  \node[proceso=6.2cm, below=of a4] (a5) {\textbf{Kaggle} (15--16). MoGe-2 sobre la foto sin personas. En
+    \texttt{mapas.npz}, lo tapado queda inválido y se guarda \texttt{mascara\_personas}. \est{EN USO}};
+  \node[proceso=6.2cm, below=of a5] (a6) {\textbf{Núcleo del PC} (17--23). Piso, marco y grilla de 5~cm;
+    lo tapado queda desconocido. Huella del paciente y zonas de RCP. \est{EN USO}};
+  \node[datos=6.0cm, aspect=0.07, below=of a6] (a7) {Estado y grafo del mundo, por foto (24)
+    \est{EN USO}};
+  \node[proceso=6.2cm, below=of a7] (a8) {\textbf{Mapa de la ronda} (25--29). Une las fotos con el
+    giroscopio y publica el mapa y la maqueta. \est{EN USO}};
+  % ---- B. verificar a las personas ----
+  \node[rotulo, font=\small\bfseries, anchor=west] at (8.85,0.25) {B. Verificar a las personas (en vivo)};
+  \node[proceso=2.7cm, densely dashed, anchor=north] (b1) at (10.45,-0.2) {\textbf{Reloj} (30). Signos
+    vitales y pérdida de pulso, con el contrato de NOVA. \est{DISEÑO}; en la v0, un simulador
+    \est{SIMULADO}};
+  \node[proceso=2.7cm, densely dashed, anchor=north] (b2) at (13.55,-0.2) {\textbf{Cámara de seguimiento}
+    (31). Video solo en vivo: posición 3D en el marco del piso. \est{DISEÑO}};
+  \node[proceso=5.95cm, densely dashed, anchor=north] (b3) at ($(bx |- b1.south)+(0,-0.7)$)
+    {\textbf{Central} (32). Une cada reloj con su persona: NFC o QR al iniciar \est{DISEÑO}; anclas UWB
+    \est{PLAN}};
+  \node[datos=5.75cm, aspect=0.07, below=of b3] (b4) {\textbf{Central} (33). Gemelos: posición, postura,
+    vitales y nivel de cada persona (\texttt{personas.py}) \est{SIMULADO}};
+  \node[proceso=5.95cm, below=of b4] (b5) {\textbf{Central} (34). Monitor con las reglas de MonitorSalud de
+    NOVA; la pérdida de pulso da \texttt{sospecha\_paro}. \est{SIMULADO}};
+  % ---- C. el generador de problemas y los avisos ----
+  \node[proceso=14.6cm, anchor=north west] (c1) at ($(a8.south -| 0,0)+(0.05,-1.0)$) {\textbf{C. Generador
+    de problemas, en la central} (35). Al estilo de ContextMatters, en código y sin LLM
+    (\texttt{aviso.py}): con el mundo y los gemelos genera el problema, lo resuelve repartiendo los roles
+    (comprime, trae el DEA, releva), lo comprueba y, si la meta no se puede, la relaja de $G_0$ a $G_3$.
+    \est{SIMULADO}\quad Con un LLM: \est{PLAN}};
+  \node[proceso=3.15cm, anchor=north, minimum height=15mm] (o1) at ($(c1.south -| 1.85,0)+(0,-0.85)$)
+    {Instrucciones con rol a los colaboradores cercanos (37)\\\est{SIMULADO}};
+  \node[proceso=3.15cm, densely dashed, anchor=north, minimum height=15mm] (o2)
+    at ($(c1.south -| 5.65,0)+(0,-0.85)$)
+    {Notife / SIE: difusión a todos los colaboradores, en un solo sentido\\\est{PLAN}; simulado en la v0};
+  \node[proceso=3.15cm, densely dashed, anchor=north, minimum height=15mm] (o3)
+    at ($(c1.south -| 9.45,0)+(0,-0.85)$) {Voz en la sala, en $G_2$ y $G_3$\\\est{DISEÑO}};
+  \node[proceso=3.15cm, densely dashed, anchor=north, minimum height=15mm] (o4)
+    at ($(c1.south -| 13.25,0)+(0,-0.85)$) {NOVA: evento \texttt{sospecha\_paro}\\\est{DISEÑO}};
+  \node[rotulo, fill=white] at ($(c1.south -| 7.55,0)+(0,-0.42)$) {Avisos (36)};
+  % ---- flechas ----
+  \draw[linea] (a1) -- (a2);
+  \draw[linea] (a2) -- (a3);
+  \draw[linea] (a3) -- (a4);
+  \draw[linea] (a4) -- (a5);
+  \draw[linea] (a5) -- (a6);
+  \draw[linea] (a6) -- (a7);
+  \draw[linea] (a7) -- (a8);
+  \draw[linea] (a8.south) -- (a8.south |- c1.north) node[rotulo, pos=0.5, right] {mundo};
+  \draw[linea, densely dashed] (b1.south) -- (b1.south |- b3.north);
+  \draw[linea, densely dashed] (b2.south) -- (b2.south |- b3.north);
+  \draw[linea, densely dashed] (b3) -- (b4);
+  \draw[linea] (b4) -- (b5);
+  \draw[linea] (b5.south) -- (b5.south |- c1.north) node[rotulo, pos=0.5, right] {evento y gemelos};
+  \foreach \i in {o1,o2,o3,o4}{\draw[linea] (c1.south -| \i.north) -- (\i.north);}
+\end{tikzpicture}
+\caption[Las tres capas del sistema]{Las tres capas del sistema, con sus pasos. A, el modelo del mundo, se
+  arma con fotos una vez por ronda (los pasos 1 a 29 están en la \cref{fig:recorrido}). B, la verificación
+  de las personas, corre en vivo y no espera al mundo. C, el generador de problemas, junta las dos y avisa
+  a los colaboradores. Línea discontinua: sin código todavía. Lo marcado \est{PLAN} queda para después del
+  7 de diciembre; lo demás entra en la v0.}
+\label{fig:arquitectura}
+\end{figure}
+
+\section{Nueve lugares}\label{sec:lugares}
+
+Los pasos corren en nueve lugares. Los cinco primeros son los de la capa del mundo, y en la
+\cref{fig:recorrido} son franjas separadas por una línea gris.
+
+\begin{description}[leftmargin=0pt,itemsep=4pt]
+  \item[El celular (pasos 1 a 6).] Chrome abre una página que sirve el propio PC. El celular se conecta
+    por adb inalámbrico y \texttt{adb reverse}; como la página llega por \texttt{localhost}, Chrome deja
+    usar la cámara sin HTTPS. La página mide la orientación del celular, muestra una flecha que dice
+    cuánto girar e inclinar, y saca una foto completa con \texttt{ImageCapture}. La vista previa que se
+    ve en el PC es solo para mirar: no se guarda, no se sube y no entra a la reconstrucción.
+  \item[El servidor en vivo del PC (pasos 7 a 11).] Guarda la foto y, al lado, un JSON con su rumbo, su
+    cabeceo y el campo de visión que sale del EXIF. La pone en una cola que procesa una foto a la vez y,
+    en el mismo momento, calcula la toma siguiente. Esa meta vuelve a la flecha del celular (paso 5).
+  \item[Kaggle (pasos 12 a 16).] Un kernel privado, en CPU, corre las dos únicas redes neuronales de la
+    capa del mundo, en el orden nuevo: primero Mask2Former, después el recorte de las personas y al final
+    MoGe-2 sobre la foto sin ellas. La foto viaja dentro del script del kernel. Tarda entre 98 y 134~s en
+    los modelos y unos 2,5~min por foto en total.
+  \item[El núcleo del PC (pasos 17 a 24).] Sin redes, con geometría y reglas: comprueba que la salida
+    sea de esta foto, agrupa las clases, encuentra el piso, pasa la foto al marco del piso, arma la
+    grilla, deja fuera a las personas y busca zonas de RCP.
+  \item[El mapa de la ronda (pasos 25 a 29).] Descarta las fotos cuyo piso no calza con el resto, une
+    las grillas y las nubes girándolas por el rumbo del giroscopio, y publica todo para la página del PC.
+  \item[El reloj (paso 30).] Cada persona lleva uno. Manda el pulso y la saturación con el contrato de
+    datos de NOVA, y avisa la pérdida de pulso como evento. No sabe dónde está.
+  \item[La cámara de seguimiento (paso 31).] Sigue a las personas en vivo y da la posición de cada una en
+    el marco del piso del mundo. Es el único lugar donde entra video, y nunca va al mapa.
+  \item[La central (pasos 32 a 37).] Corre en el PC. Une cada reloj con su persona, mantiene los gemelos,
+    vigila los signos vitales con el monitor y, en una sospecha de paro, corre el orquestador.
+  \item[Los canales del aviso (pasos 36 y 37).] Las instrucciones con rol, por la pantalla o el parlante
+    de la pieza; la voz; Notife, que difunde por la radio FM a todos los colaboradores, sin internet, y
+    NOVA, por UDP. En la v0, Notife es simulado (\cref{sec:canales}). No hay llamado a los servicios de
+    emergencia.
+\end{description}
+
+\section{El recorrido de una foto}\label{sec:recorrido-foto}
+
+La \cref{fig:recorrido} sigue una foto por la capa del mundo, desde que la persona la saca hasta que
+aparece en el mapa de la ronda. Respecto de la vuelta del 25-11 cambian dos cosas. En Kaggle,
+Mask2Former corre antes que MoGe-2 y la foto que ve MoGe-2 tiene a las personas en gris (pasos 13 a 16).
+En el núcleo, las personas ya no salen de la foto: sus píxeles llegan inválidos, el núcleo no busca
+paciente y la instrucción dice que las personas se siguen aparte (paso 22).
+
+\begin{figure}[p]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    rotulo/.append style={font=\scriptsize}, proceso/.default=2.95cm, datos/.default=2.95cm]
+  % columnas y filas
+  \def\ca{1.6}\def\cb{5.45}\def\cc{9.3}\def\cd{13.15}
+  \def\ka{1.45}\def\kb{4.38}\def\kc{7.3}\def\kd{10.23}\def\ke{13.15}
+  \def\yAo{0}\def\yAa{-1.1}\def\yAb{-3.25}
+  \def\yBo{-4.95}\def\yBa{-6.05}\def\yBb{-8.0}
+  \def\yCo{-9.35}\def\yCa{-10.45}
+  \def\yDo{-11.85}\def\yDa{-12.95}\def\yDb{-15.0}\def\yDc{-16.8}
+  \def\yEo{-18.1}\def\yEa{-19.25}\def\yEb{-21.25}
+
+  % franjas
+  \foreach \y/\t in {\yAo/{Celular · Chrome en el Samsung S26 FE, página \texttt{/celular}},
+      \yBo/{PC · servidor y toma siguiente (\texttt{en\_vivo}, \texttt{guiado}, \texttt{planificador})},
+      \yCo/{Kaggle · kernel privado en CPU (\texttt{kaggle\_modelos.py})},
+      \yDo/{PC · núcleo por foto, sin redes (\texttt{correr.py}, \texttt{estado\_mundo.py})},
+      \yEo/{PC · mapa de la ronda (\texttt{guiado.py}, \texttt{mapa\_vivo.py})}}{
+    \draw[black!40] (0,\y+0.3) -- (15.2,\y+0.3);
+    \node[rotulo, font=\small\itshape, anchor=west] at (0.1,\y) {\t};
+  }
+
+  % ---- celular ----
+  \node[proceso] (p1) at (\ca,\yAa) {\textbf{1.} Conexión por adb inalámbrico y \texttt{adb reverse}};
+  \node[proceso] (p2) at (\cb,\yAa) {\textbf{2.} Cámara gran angular de 13~mm, 89,9° de ancho};
+  \node[proceso] (p3) at (\cc,\yAa) {\textbf{3.} Orientación: rumbo y cabeceo desde $(\alpha,\beta,\gamma)$};
+  \node[proceso] (p4) at (\cd,\yAa) {\textbf{4.} Vista previa, 8 cuadros/s, solo para mirar};
+  \node[proceso] (p5) at (\cd,\yAb) {\textbf{5.} Flecha: lo que falta girar e inclinar};
+  \node[decision] (q5) at (\cc,\yAb) {¿Giro $<5^\circ$\\y baja $<6^\circ$?};
+  \node[proceso] (p6) at (\cb,\yAb) {\textbf{6.} Foto completa, 4000×3000, con rumbo y cabeceo};
+
+  % ---- servidor ----
+  \node[proceso] (p7) at (\ca,\yBa) {\textbf{7.} Servidor HTTP solo en \texttt{127.0.0.1:8766}};
+  \node[datos] (p8) at (\cb,\yBa) {\textbf{8.} Foto y su JSON en \texttt{fotos/}};
+  \node[proceso] (p9) at (\cc,\yBa) {\textbf{9.} Cola: una foto a la vez};
+  \node[proceso] (p10) at (\cd,\yBa) {\textbf{10.} Toma siguiente: 18° más allá de lo cubierto};
+  \node[decision] (q10) at (\cd,\yBb) {¿360°\\cubiertos?};
+  \node[extremo] (v10) at (\cc,\yBb) {Vuelta completa};
+  \node[proceso] (p11) at (\ca,\yBb) {\textbf{11.} Subir a Kaggle: foto de 1024~px dentro del script};
+
+  % ---- kaggle ----
+  \node[proceso=2.3cm] (p12) at (\ka,\yCa) {\textbf{12.} Endereza la foto; recibe el FOV};
+  \node[proceso=2.3cm] (p13) at (\kb,\yCa) {\textbf{13.} Clases por píxel (Mask2Former)};
+  \node[proceso=2.3cm] (p14) at (\kc,\yCa) {\textbf{14.} Recorte: $+8{\times}6$~px y gris 127
+    \est{SIMULADO}};
+  \node[proceso=2.3cm] (p15) at (\kd,\yCa) {\textbf{15.} MoGe-2 sobre la foto sin personas};
+  \node[datos=2.3cm] (p16) at (\ke,\yCa) {\textbf{16.} \texttt{mapas.npz} con la máscara};
+
+  % ---- núcleo ----
+  \node[proceso] (p17) at (\cd,\yDa) {\textbf{17.} Bajar la salida a \texttt{resultados/}};
+  \node[decision] (q17) at (\cc,\yDa) {¿Es la salida\\de esta foto?};
+  \node[proceso] (p18) at (\cb,\yDa) {\textbf{18.} De 150 clases a 7 categorías};
+  \node[proceso] (p19) at (\ca,\yDa) {\textbf{19.} Piso por RANSAC sobre «suelo» o por geometría};
+  \node[decision] (q19) at (\ca,\yDb) {¿Plano\\creíble?};
+  \node[proceso] (p20) at (\cb,\yDb) {\textbf{20.} Marco del piso, origen bajo la cámara};
+  \node[proceso] (p21) at (\cc,\yDb) {\textbf{21.} Grilla de 5~cm; lo tapado, desconocido};
+  \node[proceso] (p22) at (\cd,\yDb) {\textbf{22.} Personas: fuera del mapa; huella del paciente};
+  \node[extremo] (e19) at (\ca,\yDc) {Error: «saca la foto\\con el piso a la vista»};
+  \node[datos] (p24) at (\cc,\yDc) {\textbf{24.} Estado y grafo del mundo, nube de la foto};
+  \node[proceso] (p23) at (\cd,\yDc) {\textbf{23.} Zonas de RCP de 2,0×1,3~m};
+
+  % ---- mapa de la ronda ----
+  \node[decision] (q25) at (\cd,\yEa) {\textbf{25.} ¿Altura\\coherente?};
+  \node[proceso] (p26) at (\cc,\yEa) {\textbf{26.} Fusión: giroscopio y pivote de 30~cm};
+  \node[proceso] (p27) at (\cb,\yEa) {\textbf{27.} Maqueta 3D sin techo, radio 6~m};
+  \node[proceso] (p28) at (\ca,\yEa) {\textbf{28.} Publicar guía, mapa y nube};
+  \node[extremo] (v25) at (\cd,\yEb) {Fuera del mapa, con aviso};
+  \node[extremo] (p29) at (\ca,\yEb) {\textbf{29.} Página del PC};
+
+  % ---- flechas: celular ----
+  \draw[linea] (p1) -- (p2);
+  \draw[linea] (p2) -- (p3);
+  \draw[linea] (p3) -- (p4);
+  \draw[linea] (p3.south) -- ++(0,-0.4) -| (p5.north);
+  \draw[linea] (p5) -- (q5);
+  \draw[linea] (q5) -- node[rotulo, above]{sí} (p6);
+  \draw[linea] (q5.south) -- ++(0,-0.3) -| node[rotulo, pos=0.1, right]{no} (p5.south);
+  \draw[linea] (p6.south) -- ++(0,-0.45) -| node[rotulo, pos=0.25, above]{\texttt{POST /api/foto}} (p7.north);
+  % ---- servidor ----
+  \draw[linea] (p7) -- (p8);
+  \draw[linea] (p8) -- (p9);
+  \draw[linea] (p9) -- (p10);
+  \draw[linea] (p10) -- (q10);
+  \draw[linea] (q10) -- node[rotulo, above]{sí} (v10);
+  \draw[linea] (q10.east) -- node[rotulo, above, pos=0.4]{no} ++(0.5,0) |-
+    node[rotulo, pos=0.3, sloped, above]{meta por \texttt{/api/guia}} (p5.east);
+  \draw[linea] (p9.south) -- ++(0,-0.45) -| node[rotulo, pos=0.3, below]{foto} (p11.north);
+  \draw[linea] (p11.south) -- (p11.south |- p12.north);
+  % ---- kaggle ----
+  \draw[linea] (p12) -- (p13);
+  \draw[linea] (p13) -- (p14);
+  \draw[linea] (p14) -- (p15);
+  \draw[linea] (p15) -- (p16);
+  \draw[linea] (p16) -- (p17);
+  % ---- núcleo ----
+  \draw[linea] (p17) -- (q17);
+  \draw[linea] (q17) -- node[rotulo, above]{sí} (p18);
+  \draw[linea] (q17.south) -- ++(0,-0.3) -| node[rotulo, pos=0.25, below]{no: reintentar} (p17.south);
+  \draw[linea] (p18) -- (p19);
+  \draw[linea] (p19) -- (q19);
+  \draw[linea] (q19) -- node[rotulo, above]{sí} (p20);
+  \draw[linea] (q19) -- node[rotulo, right]{no} (e19);
+  \draw[linea] (p20) -- (p21);
+  \draw[linea] (p21) -- (p22);
+  \draw[linea] (p22) -- (p23);
+  \draw[linea] (p23) -- (p24);
+  % ---- mapa ----
+  \draw[linea] (p24.south) -- ++(0,-0.45) -| (q25.north);
+  \draw[linea] (q25) -- node[rotulo, above]{sí} (p26);
+  \draw[linea] (q25) -- node[rotulo, right]{no} (v25);
+  \draw[linea] (p26) -- (p27);
+  \draw[linea] (p27) -- (p28);
+  \draw[linea] (p28) -- (p29);
+\end{tikzpicture}
+\caption[El recorrido de una foto]{El recorrido de una foto por el modelo del mundo, en 29 pasos; cada
+  franja es un lugar. En Kaggle, la máscara de Mask2Former decide qué ve MoGe-2. Todo está \est{EN USO}
+  salvo el paso 14, probado solo con imágenes sintéticas. La toma siguiente (paso 10) sale sin esperar a
+  Kaggle.}\label{fig:recorrido}
+\end{figure}
+
+\section{Los pasos, uno por uno}\label{sec:pasos}
+
+La \cref{tab:pasos} completa las dos figuras con los parámetros de cada paso. Los números de línea son los
+del árbol de trabajo del 26-11-2026, en la rama \texttt{feat/estado-del-mundo}, con varios archivos
+todavía sin commit. Los pasos 1 a 6 son JavaScript dentro de la página \texttt{CELULAR} de
+\texttt{en\_vivo.py}. Los pasos 30 a 32 todavía no tienen código propio: el reloj, la cámara y la
+asociación están en \texttt{docs/diseno\_personas\_aviso.md}, y lo que reciben de ellos ya lo entiende
+\texttt{personas.py}.
+
+{\small
+\begin{longtable}{@{}r p{9.2cm} p{4.0cm}@{}}
+\caption{Qué hace cada paso y dónde está en el código.}\label{tab:pasos}\\
+\toprule
+\textbf{N.º} & \textbf{Qué hace} & \textbf{Dónde}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{N.º} & \textbf{Qué hace} & \textbf{Dónde}\\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\multicolumn{3}{@{}l}{\emph{A. El mundo físico}}\\[2pt]
+1 & adb inalámbrico (el cable del celular está malo) y \texttt{adb reverse tcp:8766}. Mientras el celular
+  no aparece, el PC reintenta cada 10~s; después ya no vigila la conexión. & \texttt{en\_vivo.py:252} \texttt{preparar\_celular} \\
+2 & \texttt{getUserMedia} con la cámara trasera, ideal 1920×1440; gran angular de 13~mm, 89,9° de campo
+  horizontal con el celular vertical. \texttt{wakeLock} para que no se apague la pantalla. &
+  \texttt{en\_vivo.py:662} \texttt{iniciar} \\
+3 & Con la matriz del W3C, $R=R_z(\alpha)R_x(\beta)R_y(\gamma)$, la cámara trasera mira hacia
+  $f=-R\,\hat e_z$. Rumbo $=\mathrm{atan2}(f_x,f_y)$, positivo a la derecha; cabeceo
+  $=\arcsin(\cos\beta\cos\gamma)$, positivo hacia abajo. El rumbo es relativo y deriva. &
+  \texttt{en\_vivo.py:626} \\
+4 & Unos 8 cuadros por segundo, de 640~px como máximo, a \texttt{POST /api/cuadro}. Quedan solo en la
+  memoria del PC. & \texttt{en\_vivo.py:683} \texttt{enviar} \\
+5 & Lee \texttt{/api/guia} cada 700~ms. Giro $=$ rumbo meta $-$ rumbo; baja $=$ cabeceo meta $-$
+  cabeceo. Se pone verde con giro menor que 5° y baja menor que 6°. En la primera foto solo pide la
+  inclinación, 30°. & \texttt{en\_vivo.py:635} \texttt{pintarGuia}, \texttt{:650} \texttt{leerGuia} \\
+6 & \texttt{takePhoto} a la resolución máxima (4000×3000, EXIF con orientación 6). La orientación se
+  toma en el instante del toque y viaja en \texttt{POST /api/foto?sesion\&rumbo\&cabeceo}. &
+  \texttt{en\_vivo.py:703} \\
+7 & \texttt{ThreadingHTTPServer} de la biblioteca estándar, solo en \texttt{127.0.0.1}. Valida el
+  \texttt{Content-Length} e ignora números no finitos. & \texttt{en\_vivo.py:125}, \texttt{:227} \\
+8 & Guarda \texttt{fotos/vivo\_AAAAMMDD\_HHMMSS\_mmm.jpg} y un \texttt{.json} con ancho, alto, FOV,
+  focal, rumbo, cabeceo y sesión. El FOV sale de la cabecera EXIF sin decodificar la foto:
+  $\theta_x=2\arctan\frac{43{,}27\,w}{2f_{35}\sqrt{w^2+h^2}}=89{,}9^\circ$ con $f_{35}=13$~mm. &
+  \texttt{en\_vivo.py:67}, \texttt{:99} \texttt{datos\_de\_foto} \\
+9 & La toma entra «en cola» antes de recalcular la guía, para que una guía que falla no frene la foto.
+  Un hilo procesa una foto a la vez. \texttt{-{}-retomar} recarga la ronda desde disco. &
+  \texttt{guiado.py:41}, \texttt{:131} \\
+10 & Cobertura de azimut en grados, $\pm$FOV/2 por foto. Rumbo siguiente $=$ borde de lo cubierto
+  $+$ FOV$\cdot(0{,}5-0{,}30)$, unos 18° con 89,9° (30~\% de traslape). Cabeceo $=$ el de la primera
+  foto, acotado a 25--40°. Usa solo rumbos y cabeceos, no el mapa. & \texttt{planificador.py:35}
+  \texttt{siguiente} \\
+11 & Achica la foto a 1024~px por lado y la recomprime si pasa de 140~KB (un script de 231~KB pasó y uno
+  de 1,2~MB no). La foto va en base64 dentro del script; \texttt{kernels push} sin acelerador. Espera el
+  arranque hasta 240~s, consulta cada 15~s, máximo 30~min, y prueba hasta 3 veces. &
+  \texttt{guiado.py:174}; \texttt{correr.py:55}, \texttt{:71} \\
+12 & Kernel privado \texttt{benjacampos/rcp-espacial-modelos}, \texttt{enable\_gpu: false}. Endereza
+  con el EXIF y deja 768×1024. & \texttt{kaggle\_modelos.py:51} \texttt{cargar\_foto} \\
+13 & \texttt{facebook/mask2former-swin-large-ade-semantic}, 150 clases de ADE20K; si falla,
+  SegFormer-B5. Corre antes que MoGe-2. & \texttt{kaggle\_modelos.py:89} \texttt{correr\_segmentacion} \\
+14 & La máscara de la clase \emph{person} se agranda 8~px a lo alto y 6 a lo ancho (unos 3~px a la
+  escala de 384 con que la ve Mask2Former) y se rellena de gris 127. Si la segmentación falla, la foto
+  pasa entera y queda anotado como error. & \texttt{kaggle\_modelos.py:118} \texttt{recortar\_personas} \\
+15 & \texttt{Ruicheng/moge-2-vitl-normal} (commit \texttt{b942f00}, antes de MoGe-3) sobre la foto
+  rellena, con el FOV del EXIF: punto 3D en metros, normal y máscara por píxel, e intrínsecos $K$. &
+  \texttt{kaggle\_modelos.py:67} \texttt{correr\_moge} \\
+16 & \texttt{mapas.npz} (la foto original, puntos, normales, válido sin lo tapado, intrínsecos,
+  etiquetas y \texttt{mascara\_personas}) e \texttt{info.json} (nombre, modelos, píxeles recortados,
+  segundos). & \texttt{kaggle\_modelos.py:135} \texttt{main} \\
+17 & \texttt{kernels output} a \texttt{resultados/<nombre>/}. Si \texttt{info.json} trae otro nombre,
+  porque Kaggle todavía mostraba la corrida anterior, borra la carpeta y reintenta tras $30\,k$~s. &
+  \texttt{correr.py:94}, \texttt{:114}; \texttt{guiado.py:174} \\
+18 & Suelo (piso, alfombra…), blando (cama, sofá…), elevado (mesa, escritorio…), peligro (escalera,
+  escalón…), persona, estructura (muro, techo, ventana, puerta…) y otro. & \texttt{estado\_mundo.py:71} \\
+19 & RANSAC con umbral de 3~cm, 400 iteraciones y dos refinados por SVD sobre los píxeles «suelo», si hay
+  al menos 1500 y el 1~\%. Exige $n_y<-0{,}25$, $|n_x|<0{,}5$ y $d>0{,}2$~m. Si no, el plano más bajo
+  que mira hacia arriba; si tampoco hay, error. & \texttt{estado\_mundo.py:95}, \texttt{:134} \\
+20 & $z=n$; $x$ es la derecha de la imagen proyectada sobre el piso; $y=z\times x$. Origen en el piso bajo
+  la cámara; la altura de la cámara es $d$. & \texttt{estado\_mundo.py:173} \\
+21 & Celdas de 5~cm hasta 8~m. Libre: a $\pm$5~cm del plano y «suelo», o sin clase y mirando hacia
+  arriba; cierre de 3×3. Ocupado: entre 0,06 y 2,0~m de alto, con 2 puntos o más. Peligro: 2 puntos de
+  una clase de peligro o 5 de un desnivel de más de 15~cm. Lo que no se ve, y lo que tapa una persona,
+  queda desconocido, nunca libre. & \texttt{estado\_mundo.py:305} \\
+22 & Con el recorte, los píxeles de las personas llegan inválidos: el núcleo no encuentra paciente y la
+  instrucción dice que las personas se sacaron del mapa y se siguen aparte. Si la foto trae a una persona
+  (resultados anteriores al recorte), la más grande es el paciente; si está acostado en el piso, su
+  huella no es libre, pero su propia zona de RCP puede usarla (\cref{sec:huella}). &
+  \texttt{estado\_mundo.py:378}, \texttt{:417}, \texttt{:540} \\
+23 & Rectángulo de 2,0×1,3~m (cuerpo de 2,0×0,6 más 0,7 para arrodillarse), girado cada 15° y buscado por
+  convolución FFT con una celda de margen; si no cabe, 1,8×1,1. Puntaje
+  $e^{-d/2{,}5}\cdot\min(\max(d_{\text{pel}}/1\,\text{m},\,0{,}3),\,1)$; hasta 3 zonas separadas por más
+  de 1~m. & \texttt{estado\_mundo.py:238} \\
+24 & \texttt{estado\_del\_mundo.json} (marco, piso, objetos, peligros, paciente, candidatos de RCP,
+  grafo), \texttt{visor\_nube.bin}, imágenes y \texttt{resultado.html}. & \texttt{estado\_mundo.py:759}
+  \texttt{procesar}, \texttt{:458} \\
+25 & Toma la grilla y 80\,000 puntos de la nube de cada foto. Deja fuera la foto cuya altura de cámara cae
+  fuera de 0,5--2,3~m o se aleja más de 0,25~m de la mediana de las fotos con piso etiquetado. &
+  \texttt{guiado.py:154}, \texttt{:240}, \texttt{:256} \\
+26 & Rumbo relativo a la primera foto. La cámara va 0,30~m delante del eje del cuerpo:
+  $p=(0,-r)+R(\text{rumbo})\,(0,r)$. Cada celda pasa como 4 subpuntos; peligro gana a ocupado y ocupado
+  a libre; hasta 8~m. Busca zonas de RCP en la grilla unida. & \texttt{mapa\_vivo.py:55} \\
+27 & Gira cada nube igual que su grilla. three.js 0.160 en vista de casa de muñecas: sin lo que está sobre
+  1,9~m y solo 6~m alrededor de donde se sacaron las fotos. & \texttt{mapa\_vivo.py:102};
+  \texttt{en\_vivo.py:515} \\
+28 & \texttt{/api/guia} para el celular; \texttt{/api/mapa} y \texttt{/api/nube.bin} para el PC. Avisos:
+  foto sin orientación, página recargada, lentes mezclados y fotos fuera del mapa. &
+  \texttt{guiado.py:94}; \texttt{en\_vivo.py:85} \\
+29 & Última foto, vista en vivo, mapa desde arriba y maqueta 3D. Consulta cada 800~ms y baja la nube solo
+  cuando cambia. & \texttt{en\_vivo.py:428} \\[3pt]
+\multicolumn{3}{@{}l}{\emph{B. Las personas}}\\[2pt]
+30 & Reloj: pulso y saturación por la difusión BLE del pulso o por Health Connect, como la app de NOVA.
+  Mensajes \texttt{medicion} y \texttt{evento} del contrato de NOVA v1, más el evento propuesto
+  \texttt{perdida\_pulso}. En la v0 puede ser un simulador con los mismos mensajes. & diseño, §3 \\
+31 & Cámara de seguimiento: video solo en vivo, procesado en el dispositivo. Manda el mensaje propuesto
+  \texttt{posicion}: posición en el marco del piso, incertidumbre, fuente y postura. & diseño, §3;
+  recibe \texttt{personas.py:139} \\
+32 & Une cada reloj con la persona que sigue la cámara: NFC o QR al iniciar sesión, como la tablet de NOVA
+  Station. Después, anclas UWB. & diseño, §3 \\
+33 & Gemelo de cada persona: id, rol, posición con su fuente, incertidumbre y hora, postura, vitales con su
+  calidad, nivel por sensor y estado general. & \texttt{personas.py:35} \texttt{Gemelo} \\
+34 & Monitor con las reglas de MonitorSalud: rango del contrato, calidad mínima 0,5, umbrales de NOVA,
+  subir al instante, bajar tras 10~s, «sin dato» a los 120~s. La pérdida de pulso con calidad de 0,5 o
+  más da \texttt{sospecha\_paro}. & \texttt{personas.py:68} \texttt{Monitor}, \texttt{:96}, \texttt{:130},
+  \texttt{:155} \\[3pt]
+\multicolumn{3}{@{}l}{\emph{C. El orquestador}}\\[2pt]
+35 & Genera el problema (paciente, colaboradores con posición de menos de 5~s y DEA), reparte los roles
+  (comprime, trae el DEA, releva) a 1,2~m/s probando todas las combinaciones, comprueba contra las
+  personas y relaja la meta de $G_0$ a $G_3$. & \texttt{aviso.py}: \texttt{generar\_problema},
+  \texttt{resolver}, \texttt{comprobar}, \texttt{planificar} \\
+36 & Avisos a los colaboradores: Notife con un mensaje de hasta 160 caracteres (simulado), voz en $G_2$ y
+  $G_3$, un aviso simulado a los contactos, lejos, y el evento \texttt{sospecha\_paro} a NOVA. No llama a los servicios de emergencia. &
+  \texttt{aviso.py}: \texttt{avisos} \\
+37 & Instrucciones con rol: a quien comprime, la pregunta, las compresiones y el metrónomo a 110; a quien
+  trae el DEA, dónde está; a quien releva, que se prepare. El canal hacia cada persona está por definir. &
+  \texttt{aviso.py}: \texttt{instrucciones} \\
+\end{longtable}}
+
+\section{Lo que muestran los diagramas}\label{sec:muestra}
+
+Las figuras hacen evidentes tres límites de la versión actual.
+
+El primero es que la foto siguiente no espera a la anterior. El paso 10 corre apenas llega cada foto y
+solo usa los rumbos y cabeceos que midió el celular. Por eso la vuelta del 25-11 tomó 30~s para 7 fotos,
+mientras el procesamiento tardó unos 2,5~min por foto. Hoy la foto siguiente se calcula con la orientación
+de las anteriores, no con lo que ellas vieron: ninguna flecha va del mapa (paso 26) a la toma siguiente
+(paso 10).
+
+El segundo es que todo el mapa cuelga del giroscopio. El paso 26 ubica cada foto solo con su rumbo y un
+pivote supuesto de 30~cm. A 6~m, un grado de rumbo desplaza unos 10~cm, el doble de una celda, y ninguna
+imagen corrige todavía ese rumbo.
+
+El tercero es que las dos capas se tocan solo en el orquestador. La posición que da la cámara tiene que
+estar en el mismo marco del piso que el mapa, pero hoy no hay ningún paso que alinee la cámara de
+seguimiento con el mundo de las fotos. Tampoco hay todavía reloj ni cámara de verdad: el monitor y el
+orquestador se probaron con personas simuladas sobre el mundo real de una foto (\cref{sec:ejemplo-aviso}).
+
+\section{Propuestas pendientes}\label{sec:propuestas}
+
+Las propuestas salen de la ronda de revisión con Codex del 25-11. Ninguna está implementada.
+
+\begin{description}[leftmargin=0pt,itemsep=4pt]
+  \item[(a) Paso 6.] Mandar la gravedad del celular ($\beta$ y $\gamma$) con cada foto, y muestras de
+    orientación antes y después de \texttt{takePhoto} para descartar fotos sacadas en movimiento.
+  \item[(b) Paso 19.] Buscar el piso solo entre planos cuya normal esté a menos de 15° de la gravedad,
+    dentro de las hipótesis de RANSAC. Con las 7 fotos guardadas, recalculado aquí, las 3 que tomaron
+    una pizarra o un muro como piso discrepan 53,7°, 59,5° y 53,3° de la inclinación medida; las 4
+    buenas, entre 0,0° y 5,6°. Una foto sin piso se nivelaría con la gravedad y la altura mediana de la
+    ronda, con la pose marcada como estimada.
+  \item[(c) Paso 20.] Calcular «adelante» desde el eje óptico y no desde la derecha de la imagen. Con 9°
+    de inclinación el desvío medido fue de 0,3° o menos; a 30° y con el celular algo ladeado, una
+    estimación geométrica da entre 1° y 2,5°.
+  \item[(d) Paso 21.] Descartar lo que se ve a través de las ventanas y cortar a 6~m antes del ajuste: el
+    paisaje aplastado por la profundidad de una sola foto cae dentro de ese radio.
+  \item[(e) Paso 10.] Subir el traslape del 30~\% al 45--50~\%. Según Codex, 3 pares de fotos seguidas
+    tienen solo 10 correspondencias SIFT; esa cifra todavía no se recalcula aquí.
+  \item[(f) Paso 10.] Que la toma siguiente use el mapa, y parar solo cuando haya una zona de
+    2,0×1,3~m confirmada desde otra foto, no al completar 360°.
+  \item[(g) Paso 26.] Corregir el rumbo alineando fotos vecinas, separar las sesiones (hoy una página
+    recargada solo da un aviso) y pasar a la ronda 2 con MapAnything.
+\end{description}
+
+Las propuestas (a) a (d) tocan \texttt{estado\_mundo.py}, \texttt{en\_vivo.py} y \texttt{guiado.py}, y
+esperan aprobación.
+
+\section{Cómo sigue el documento}\label{sec:sigue}
+
+Cada capítulo siguiente amplía una parte de las figuras con su propio diagrama:
+
+\begin{enumerate}
+  \item El celular (pasos 1 a 6): ejes, orientación, la flecha y la geometría de la gravedad. Es el
+    \cref{cap:celular}.
+  \item Kaggle (pasos 12 a 16): el orden nuevo y cómo funcionan Mask2Former y MoGe-2, con ejemplos sobre
+    una foto real. Es el \cref{cap:redes}.
+  \item El estado del mundo de la vuelta del 25-11 (pasos 16 a 29, ya corridos): la nube de puntos de cada
+    foto, la grilla del piso y el grafo que lee el generador de problemas. Es el \cref{cap:mundo}.
+  \item Las personas y el orquestador (pasos 30 a 37): el recorte, los gemelos con reloj y cámara, el
+    monitor, el generador de problemas, los canales del aviso y un ejemplo con la foto 1. Es el
+    \cref{cap:personas}.
+  \item Pendientes: el núcleo por foto (pasos 17 a 24) con las fallas del 25-11, el mapa de la ronda
+    (pasos 25 a 29) con el pivote y la fusión, la gravedad, la ronda 2 con MapAnything y el orquestador
+    con un LLM.
+\end{enumerate}

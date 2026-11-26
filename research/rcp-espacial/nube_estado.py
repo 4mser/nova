@@ -87,11 +87,39 @@ def hoja_cuadros(mini, ruta, por_fila=8):
     hoja.save(ruta)
 
 
+def votar_etiquetas(P, lab, voxel=0.05, min_voxeles=15):
+    """Voto multivista: cada cubo de `voxel` m toma la etiqueta mas comun entre sus puntos (vienen de
+    distintos cuadros), y las clases que ganan en menos de `min_voxeles` cubos pasan a -1 (sin etiqueta).
+    Borra el ruido de la segmentacion por cuadro (un 'avion' o una 'pantalla CRT' en una cocina)."""
+    if len(P) == 0:
+        return lab
+    v = np.floor(P / voxel).astype(np.int64)
+    v -= v.min(0)
+    dims = v.max(0) + 1
+    clave_vox = (v[:, 0] * dims[1] + v[:, 1]) * dims[2] + v[:, 2]
+    _, vid = np.unique(clave_vox, return_inverse=True)
+    vid = vid.ravel()
+    L = lab.astype(np.int64) + 1                      # -1 (sin etiqueta) -> 0
+    nl = int(L.max()) + 1
+    u, c = np.unique(vid * nl + L, return_counts=True)
+    vox, et = u // nl, u % nl
+    orden = np.lexsort((-c, vox))                      # por cubo, la etiqueta con mas puntos primero
+    vo = vox[orden]
+    primero = np.r_[True, vo[1:] != vo[:-1]]
+    ganador = np.zeros(int(vid.max()) + 1, np.int64)
+    ganador[vo[primero]] = et[orden][primero]
+    raras = np.flatnonzero(np.bincount(ganador, minlength=nl) < min_voxeles)
+    ganador[np.isin(ganador, raras)] = 0
+    return (ganador[vid] - 1).astype(lab.dtype)
+
+
 def construir_estado_nube(m, info=None):
     info = info or {}
     P = m["puntos"].astype(np.float64)
     col = m["colores"]
     lab = m["etiquetas"].astype(int)
+    if "consistencia" in m:            # nube de la version 2
+        lab = votar_etiquetas(P, lab)
     nombres = {int(k): v for k, v in json.loads(str(m["nombres_clases"])).items()}
     hay_etiquetas = bool((lab >= 0).any()) and bool(nombres)
     cat = np.zeros(len(P), np.int8)
@@ -121,7 +149,9 @@ def construir_estado_nube(m, info=None):
     peligro = (grilla.contar(Q[pel_pt][:, :2]) >= 5) | (grilla.contar(Q[desnivel_pt][:, :2]) >= 15)
     persona = grilla.contar(Q[pers_pt][:, :2]) >= 5
     libre = grilla.contar(Q[libre_pt][:, :2]) >= 3
-    libre = ndimage.binary_closing(libre, np.ones((3, 3), bool)) & ~ocupado & ~peligro
+    # lo que tapa una persona no se vio: nunca es libre
+    libre = ndimage.binary_closing(libre, np.ones((3, 3), bool)) & ~ocupado & ~peligro & ~persona
+    huella = np.zeros_like(libre)
     ix, iy, ok = grilla.indices(Q[:, :2])
 
     # objetos: por clase, componentes conexas en la planta
@@ -177,9 +207,9 @@ def construir_estado_nube(m, info=None):
             if h5 < 0.15:
                 sobre = dict(nombre="piso", categoria="suelo", firme=True, objeto=None)
             else:
-                huella = ndimage.binary_dilation(lbl == j, iterations=2)
+                bajo_pers = ndimage.binary_dilation(lbl == j, iterations=2)
                 bajo = np.zeros(len(P), bool)
-                bajo[ok] = huella[iy[ok], ix[ok]]
+                bajo[ok] = bajo_pers[iy[ok], ix[ok]]
                 bajo &= ~pers_pt & (h > h5 - 0.3) & (h < h5 + 0.1) & np.isin(cat, [em.CAT["blando"],
                                                                                    em.CAT["elevado"]])
                 if bajo.sum() > 50:
@@ -192,10 +222,18 @@ def construir_estado_nube(m, info=None):
             paciente = dict(postura=postura, sobre=sobre, torso=[round(float(v), 2) for v in np.median(q, 0)],
                             altura_max_m=round(float(h98), 2), largo_visible_m=round(largo, 2), puntos=int(len(q)))
             if sobre["categoria"] == "suelo":
-                libre = libre | ((lbl == j) & ~ocupado & ~peligro)
+                # el piso bajo el paciente sirve solo para su propia zona; no se exporta como libre
+                huella = (lbl == j) & ~ocupado & ~peligro
 
-    ref = paciente["torso"][:2] if paciente else [float(camQ[0, 0]), float(camQ[0, 1])]
-    zonas = em.buscar_zonas(libre, grilla, ref, peligro)
+    # sin paciente a la vista (las personas se recortan), la zona va junto a la posicion de su gemelo, si viene
+    xy_gemelo = info.get("paciente_xy")
+    if paciente is None and xy_gemelo is not None:
+        ref, tipo_ref = [float(v) for v in xy_gemelo[:2]], "gemelo"
+        zonas, huella = em.zonas_junto_a(grilla, libre, ocupado, peligro, ref)
+    else:
+        ref = paciente["torso"][:2] if paciente else [float(camQ[0, 0]), float(camQ[0, 1])]
+        tipo_ref = "paciente" if paciente else "camara (primer cuadro)"
+        zonas = em.buscar_zonas(libre | huella, grilla, ref, peligro)
     sup = [o for o in objetos if o["categoria"] in ("suelo", "blando", "elevado")]
     otros = [o for o in objetos if o["categoria"] not in ("suelo", "blando", "elevado")]
     estado = dict(
@@ -214,14 +252,16 @@ def construir_estado_nube(m, info=None):
         peligros=[dict(id=o["id"], tipo=o["peligro"], nombre=o["nombre"], centro=o["centro"]) for o in otros
                   if o["categoria"] == "peligro"],
         paciente=paciente,
-        referencia=dict(tipo="paciente" if paciente else "camara (primer cuadro)", xy=[round(v, 2) for v in ref]),
+        referencia=dict(tipo=tipo_ref, xy=[round(v, 2) for v in ref]),
         vitales=dict(presion_mmHg=None, pulso_lpm=None, spo2=None,
                      fuente="sin conectar (siguiente etapa: monitor BLE 0x1810 por MQTT)"),
         candidatos_rcp=zonas)
     estado["instrucciones"] = [t.replace("(vista desde la foto)", "(vista desde el inicio del video)")
                                .replace("desde donde la sacaste", "desde donde empezaste a grabar")
                                for t in em.instrucciones(estado)]
-    extras = dict(grilla=grilla, libre=libre, ocupado=ocupado, peligro=peligro, persona=persona)
+    estado["grafo"] = em.grafo_escena(estado, camQ)
+    extras = dict(grilla=grilla, libre=libre, ocupado=ocupado, peligro=peligro, persona=persona, cat=cat,
+                  huella_paciente=huella)
     return estado, extras, Q, col, camQ
 
 
@@ -232,6 +272,7 @@ def procesar_nube(carpeta):
     estado, extras, Q, col, camQ = construir_estado_nube(m, info)
     (carpeta / "estado_del_mundo.json").write_text(json.dumps(estado, ensure_ascii=False, indent=2), encoding="utf-8")
     guardar_ply(carpeta / "nube.ply", Q.astype(np.float32), col)
+    em.exportar_visor(carpeta, Q, col, extras["cat"], camQ, cuadro=m.get("cuadro"), max_puntos=1_500_000)
     em.dibujar_mapa(estado, extras, carpeta, camaras=camQ)
     em.dibujar_3d(Q, col, estado, carpeta, camaras=camQ, max_puntos=250000, tam=1.3)
     figuras = [("mapa.png", "Planta del escaneo", "Planta del piso en metros con el recorrido de la camara."),

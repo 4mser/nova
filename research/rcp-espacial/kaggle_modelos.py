@@ -29,6 +29,11 @@ SEGMENTADORES = ["facebook/mask2former-swin-large-ade-semantic", "nvidia/segform
 EJEMPLO = ("https://raw.githubusercontent.com/microsoft/MoGe/" + MOGE_COMMIT + "/example_images/01_HouseIndoor.jpg")
 LADO_MAX = 1024
 SALIDA = "/kaggle/working"
+# Recorte de personas antes de MoGe-2 (diseño en docs/diseno_personas_aviso.md): el mundo se arma sin ellas y las
+# personas se siguen aparte. Mask2Former ve la foto a 384×384, así que su máscara se agranda ~3 px a esa escala:
+# 8 px a lo alto y 6 a lo ancho en 768×1024. Relleno gris; la prueba experimentos/prueba_relleno.py lo compara.
+MARGEN_PERSONA = (8, 6)
+GRIS = 127
 
 t0 = time.time()
 info = {"nombre": NOMBRE, "errores": []}
@@ -110,17 +115,44 @@ def correr_segmentacion(img):
     return None, {}, None
 
 
+def recortar_personas(rgb, seg, etiquetas):
+    """Foto para MoGe-2 sin las personas: la máscara de `person` agrandada y rellena de gris.
+    Devuelve (foto rellena, máscara). Si la segmentación falló, (foto sin tocar, None): no se recorta."""
+    import numpy as np
+    from scipy import ndimage
+    if seg is None:
+        return rgb, None
+    ids = [k for k, v in etiquetas.items() if str(v).split(",")[0].strip() == "person"]
+    masc = np.isin(seg, ids)
+    if masc.any():
+        ry, rx = MARGEN_PERSONA
+        masc = ndimage.binary_dilation(masc, structure=np.ones((2 * ry + 1, 2 * rx + 1), bool))
+    out = rgb.copy()
+    out[masc] = GRIS
+    return out, masc
+
+
 def main():
     import numpy as np
+    from PIL import Image
     img = cargar_foto()
     info["tamano"] = [img.width, img.height]
     log("foto", img.size, info["fuente"][:80])
-    geo = correr_moge(img)
+    # primero Mask2Former: con su máscara se sacan las personas de lo que ve MoGe-2
     seg, etiquetas, segmentador = correr_segmentacion(img)
+    rgb = np.asarray(img, dtype=np.uint8)
+    rellena, masc = recortar_personas(rgb, seg, etiquetas)
+    if seg is not None and not any(str(v).split(",")[0].strip() == "person" for v in etiquetas.values()):
+        info["errores"].append("la segmentación no tiene la clase person: no se recortó a nadie")
+    info["personas_recortadas_px"] = int(masc.sum()) if masc is not None else None
+    if masc is None:
+        info["errores"].append("sin segmentación: MoGe-2 recibió la foto entera, con personas si las hay")
+    geo = correr_moge(Image.fromarray(rellena))
     puntos = geo["points"].astype(np.float32)
     puntos[~np.isfinite(puntos)] = np.nan
-    np.savez_compressed(
-        f"{SALIDA}/mapas.npz",
+    if masc is not None:          # lo que tapaba una persona no se vio: fuera de la nube
+        geo["mask"] = geo["mask"].astype(bool) & ~masc
+    datos = dict(
         rgb=np.asarray(img, dtype=np.uint8),
         puntos=puntos,
         normales=geo.get("normal", np.zeros_like(puntos)).astype(np.float16),
@@ -129,6 +161,9 @@ def main():
         etiquetas=(seg if seg is not None else np.full(puntos.shape[:2], -1, np.int16)),
         nombres_clases=json.dumps(etiquetas),
     )
+    if masc is not None:          # sin segmentación no se sabe: la clave falta, no vale «cero personas»
+        datos["mascara_personas"] = masc
+    np.savez_compressed(f"{SALIDA}/mapas.npz", **datos)
     info.update(modelo_geometria="MoGe-2 " + MOGE_PESOS, segmentador=segmentador, fov_x_dado=FOV_X,
                 segundos=round(time.time() - t0, 1))
     json.dump(info, open(f"{SALIDA}/info.json", "w"), indent=1)

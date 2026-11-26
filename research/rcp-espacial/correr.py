@@ -25,6 +25,14 @@ SLUG = "rcp-espacial-modelos"
 LADO_MAX = 1024
 
 
+def avisar(msg):
+    """Estado de la corrida para el visor en vivo (visor.py lo sirve en /api/estado)."""
+    (RAIZ / "trabajo").mkdir(exist_ok=True)
+    (RAIZ / "trabajo" / "pipeline.json").write_text(json.dumps({"msg": msg, "t": time.time()}, ensure_ascii=False),
+                                                     encoding="utf-8")
+    print("[estado]", msg, flush=True)
+
+
 def kaggle(*args, check=True):
     return subprocess.run([sys.executable, "-m", "kaggle.cli", *args], capture_output=True, text=True, check=check)
 
@@ -94,9 +102,10 @@ def esperar(max_min=25, slug=SLUG):
         if estado != ultimo:
             print(f"[{time.time() - t0:5.0f}s] {s}", flush=True)
             ultimo = estado
-        if "complete" in estado:
+        if "kernelworkerstatus.complete" in estado:
             return True
-        if "error" in estado or "cancel" in estado:
+        # solo el estado del kernel cuenta: un error pasajero de la API (429, red) no es un kernel fallido
+        if "kernelworkerstatus.error" in estado or "kernelworkerstatus.cancel" in estado:
             return False
         time.sleep(15)
     return False
@@ -146,6 +155,7 @@ def main():
         print(f"foto {tam[0]}x{tam[1]}, {len(foto) // 1024} KB, fov EXIF: {fov}")
     else:
         sys.exit("pasa una foto o --ejemplo")
+    avisar(f"{nombre}: corriendo MoGe-2 y Mask2Former en Kaggle")
     subir(generar_kernel(foto, fov, nombre))
     ok = esperar()
     destino = bajar(nombre)
@@ -154,7 +164,9 @@ def main():
         sys.exit("el kernel fallo; arriba esta el final del log")
     if a.sin_abrir:
         os.environ["RCP_SIN_ABRIR"] = "1"
+    avisar(f"{nombre}: calculando el estado del mundo")
     geometria(destino)
+    avisar(f"{nombre}: listo")
 
 
 if __name__ == "__main__":

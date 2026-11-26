@@ -1,0 +1,138 @@
+% Diagrama de la solución completa, a color. Lo pidió Benja el 26-11: es la única figura en color, para que se vea
+% qué algoritmo corre en cada parte; el resto de los diagramas sigue en negro. Lo incluye cap/01_recorrido.tex.
+% Los estados (\est) son los del capítulo 4.
+\begin{figure}[p]
+\centering
+\colorlet{cEnt}{black!70}
+\colorlet{cMun}{blue!65!black}
+\colorlet{cPer}{green!45!black}
+\colorlet{cMon}{orange!85!black}
+\colorlet{cGen}{violet!80!black}
+\colorlet{cAvi}{red!70!black}
+\begin{tikzpicture}[flujo, font=\footnotesize,
+  alg/.style={draw=#1, fill=#1!8, rectangle, rounded corners=2pt, align=left, text width=6.2cm,
+    inner sep=3pt, minimum height=9mm, line width=0.6pt},
+  pas/.style={draw=#1, fill=#1!8, rectangle, rounded corners=2pt, align=center, text width=2.85cm,
+    inner sep=2.5pt, minimum height=11mm, line width=0.6pt},
+  sen/.style={draw=cEnt, fill=white, rectangle, align=center, text width=2.45cm, inner sep=2pt,
+    minimum height=10mm, font=\scriptsize},
+  pre/.style={draw=#1, fill=white, diamond, aspect=2.0, align=center, inner sep=0.5pt, font=\scriptsize,
+    line width=0.6pt},
+  tit/.style={font=\small\bfseries, text=#1, anchor=north west, inner sep=1pt, align=left},
+  marco/.style={draw=#1!60, fill=#1!3, rounded corners=3pt, inner sep=4pt},
+  fl/.style={->, line width=0.7pt, draw=#1},
+  et/.style={font=\scriptsize, fill=white, inner sep=1pt, text=#1},
+]
+% ------------------------------------------------------------------ entrada: NOVA Station
+\node[sen] (gem) at (-6.0,0) {\textbf{2 Gemini 336}\\cámaras de color\\y profundidad};
+\node[sen] (lid) at (-3.0,0) {\textbf{LiDAR Mid-360}\\nube de la sala\\\est{PLAN}};
+\node[sen] (dea) at (0,0) {\textbf{DEA}\\en la estación,\\posición conocida};
+\node[sen] (kit) at (3.0,0) {\textbf{Kit médico BLE}\\más signos vitales\\\est{PLAN}};
+\node[sen] (rel) at (6.0,0) {\textbf{Reloj de cada}\\\textbf{persona}: pulso,\\SpO$_2$, FR, temp.};
+\node[tit=cEnt] (te) at (-7.45,1.2) {Entrada: los datos de NOVA Station Earth+ {\normalfont\scriptsize\itshape
+  (Jetson Orin Nano Super con ROS 2)}};
+\begin{scope}[on background layer]
+  \node[marco=cEnt, fill=black!5, fit=(te)(gem)(rel)] (ent) {};
+\end{scope}
+
+% ------------------------------------------------------------------ 1. modelo del mundo
+\def\xm{-3.85}
+\node[tit=cMun] (tm) at (\xm-3.15,-1.55) {1 · Modelo del mundo\\[-2pt]{\normalfont\scriptsize\itshape fotos, una por segundo o
+  menos}};
+\node[alg=cMun, below=2mm of tm.south west, anchor=north west] (m1) {\textbf{Mask2Former} (Swin-L, ADE20K): una de
+  150 clases por píxel: piso, cama, silla, persona\ldots\hfill\est{EN USO}};
+\node[alg=cMun, below=2.9mm of m1] (m2) {\textbf{Recorte de personas}: su máscara agrandada 8$\times$6 px y
+  rellena de gris. Con personas grandes no pasó la prueba.\hfill\est{SIMULADO}};
+\node[alg=cMun, below=2.9mm of m2] (m3) {\textbf{MoGe-2} (ViT-L): un punto 3D en metros por píxel \est{EN USO}.
+  Escala anclada a la profundidad de la Gemini.\hfill\est{PLAN}};
+\node[alg=cMun, below=2.9mm of m3] (m4) {\textbf{Núcleo geométrico}: piso por RANSAC (rechaza el plano que no es piso),
+  marco del piso, grilla de 5~cm y zonas de RCP de 2,0$\times$1,3~m.\hfill\est{EN USO}};
+\node[alg=cMun, below=2.9mm of m4] (m5) {\textbf{Grafo del estado del mundo}: objetos, superficies y zonas;
+  relaciones «sobre» y «junto a».\hfill\est{EN USO}};
+\foreach \a/\b in {m1/m2, m2/m3, m3/m4, m4/m5} \draw[fl=cMun] (\a) -- (\b);
+\begin{scope}[on background layer]
+  \node[marco=cMun, fit=(tm)(m1)(m5)] (Lm) {};
+\end{scope}
+
+% ------------------------------------------------------------------ 2. verificar a las personas
+\def\xp{3.85}
+\node[tit=cPer] (tp) at (\xp-3.15,-1.55) {2 · Verificar a las personas\\[-2pt]{\normalfont\scriptsize\itshape video en
+  vivo, 30 cuadros por segundo}};
+\node[alg=cPer, below=2mm of tp.south west, anchor=north west] (p1) {\textbf{YOLO-pose}: el esqueleto de cada
+  persona en el cuadro.\hfill\est{DISEÑO}};
+\node[alg=cPer, below=2.9mm of p1] (p2) {\textbf{ByteTrack + re-ID}: la misma persona cuadro a cuadro, aunque
+  alguien la tape un momento.\hfill\est{DISEÑO}};
+\node[alg=cPer, below=2.9mm of p2] (p3) {\textbf{Posición 3D}: píxel del torso + profundidad de la Gemini
+  $\to$ marco del piso del mundo.\hfill\est{DISEÑO}};
+\node[alg=cPer, below=2.9mm of p3] (p4) {\textbf{Reloj $\leftrightarrow$ persona}: se unen con NFC o QR al
+  empezar. El reloj no sabe dónde está.\hfill\est{DISEÑO}};
+\node[alg=cPer, below=2.9mm of p4] (p5) {\textbf{Gemelo digital} de cada persona: posición, postura y signos
+  vitales.\hfill\est{SIMULADO}};
+\foreach \a/\b in {p1/p2, p2/p3, p3/p4, p4/p5} \draw[fl=cPer] (\a) -- (\b);
+\begin{scope}[on background layer]
+  \node[marco=cPer, fit=(tp)(p1)(p5)] (Lp) {};
+\end{scope}
+
+% entradas a las dos capas
+\draw[fl=cMun] (gem.south) -- node[et=cMun, pos=0.5] {fotos} (gem.south |- Lm.north);
+\draw[fl=cPer] ($(gem.south)+(0.6,0)$) |- ($(Lp.north west)+(1.2,0.32)$) node[et=cPer, pos=0.67] {video (solo personas)} -- ($(Lp.north west)+(1.2,0)$);
+\draw[fl=cMun, dashed] (lid.south) -- (lid.south |- Lm.north);
+\draw[fl=cPer, dashed] (kit.south) -- (kit.south |- Lp.north);
+\draw[fl=cPer] (rel.east) -- ++(0.3,0) |- node[et=cPer, pos=0.25, rotate=90] {signos vitales} (p4.east);
+
+% ------------------------------------------------------------------ 3. monitor
+\node[tit=cMon] (tmo) at ($(Lp.south west)+(0.1,-0.6)$) {3 · Monitor de signos};
+\node[alg=cMon, below=2mm of tmo.south west, anchor=north west] (mon) {Reglas de MonitorSalud de NOVA: rango
+  plausible, calidad $\geq 0{,}5$, subir de nivel al tiro y bajar tras 10~s, 120~s callado $\to$ sin dato.
+  Pérdida de pulso $\to$ \textbf{sospecha de paro}.\hfill\est{SIMULADO}};
+\begin{scope}[on background layer]
+  \node[marco=cMon, fit=(tmo)(mon)] (Lmo) {};
+\end{scope}
+\draw[fl=cPer] (Lp.south -| p5) -- node[et=cPer, right, xshift=1mm] {signos} (Lmo.north -| p5);
+
+% ------------------------------------------------------------------ 4. generador de problemas
+\coordinate (gy) at ($(Lmo.south)+(0,-1.5)$);
+\coordinate (gx) at (-5.75,0);
+\node[pas=cGen] (g1) at (gx |- gy) {\textbf{Generar el problema}\\PDDL: gemelos, DEA, caminos y meta};
+\node[tit=cGen] (tg) at ($(g1.north west)+(0,0.62)$) {4 · Generador de problemas {\normalfont\scriptsize\itshape
+  (estructura de ContextMatters, en código y sin LLM)}\enspace\est{SIMULADO}};
+\node[pas=cGen, right=7mm of g1] (g2) {\textbf{Resolver}\\roles por tiempo de llegada, a 1,2~m/s};
+\node[pas=cGen, right=7mm of g2] (g3) {\textbf{Comprobar}\\cada rol contra los gemelos y su posición reciente};
+\node[pre=cGen, right=7mm of g3] (g4) {¿Se\\cumple?};
+\node[pas=cGen, text width=6.4cm, minimum height=9mm, below=6mm of g2.south east, anchor=north] (g5)
+  {\textbf{Relajar la meta}: G0 comprimir y DEA $\to$ G1 comprimir $\to$ G2 aviso general $\to$ G3 buscar};
+\draw[fl=cGen] (g1) -- (g2);
+\draw[fl=cGen] (g2) -- (g3);
+\draw[fl=cGen] (g3) -- (g4);
+\draw[fl=cGen] (g4.south) |- node[et=cGen, pos=0.2] {no} (g5.east);
+\draw[fl=cGen] (g5.west) -| (g1.south);
+\begin{scope}[on background layer]
+  \node[marco=cGen, fit=(tg)(g1)(g4)(g5)] (Lg) {};
+\end{scope}
+\draw[fl=cMun] (Lm.south -| m5) -- node[et=cMun, pos=0.45] {grafo y zonas} (Lg.north -| m5);
+\draw[fl=cMon] (Lmo.south -| mon) -- (Lg.north -| mon);
+\draw[fl=cEnt] (dea.south) -- node[et=cEnt, pos=0.5, rotate=90] {posición del DEA} (dea.south |- Lg.north);
+
+% ------------------------------------------------------------------ 5. avisos a los colaboradores
+\node[tit=cAvi] (ta) at ($(Lg.south west)+(0.1,-0.45)$) {5 · Avisos a los colaboradores {\normalfont\scriptsize
+  \itshape (canales simulados en la v0; sin servicios de emergencia)}\enspace\est{SIMULADO}};
+\node[pas=cAvi, text width=3.15cm, minimum height=13mm, below=2mm of ta.south west, anchor=north west] (a1)
+  {\textbf{Instrucción a cada colaborador}: comprime (metrónomo a 110), trae el DEA, releva};
+\node[pas=cAvi, text width=3.15cm, minimum height=13mm, right=3mm of a1] (a2) {\textbf{Notife (SIE)}: difusión
+  desde la central a todos, sin internet, $\leq$160 caracteres};
+\node[pas=cAvi, text width=3.15cm, minimum height=13mm, right=3mm of a2] (a3) {\textbf{Voz en la sala}:
+  «busquen a P1» cuando no hay nadie ubicado};
+\node[pas=cAvi, text width=3.15cm, minimum height=13mm, right=3mm of a3] (a4) {\textbf{Evento a NOVA}
+  (\texttt{sospecha\_paro}) y aviso a los contactos};
+\begin{scope}[on background layer]
+  \node[marco=cAvi, fit=(ta)(a1)(a4)] (La) {};
+\end{scope}
+\draw[fl=cGen] (g4.east) -- ++(0.4,0) |- node[et=cGen, pos=0.25] {sí} ($(La.north east)+(-1.2,0.3)$)
+  -- ($(La.north east)+(-1.2,0)$);
+\end{tikzpicture}
+\caption{La solución completa, con los datos de NOVA Station como entrada. El modelo del mundo se arma sin
+  personas (1) y cada persona se sigue aparte como un gemelo (2). El monitor aplica las reglas de NOVA (3); ante
+  una sospecha de paro, el generador reparte roles o relaja la meta (4) y avisa a los colaboradores (5).
+  \est{EN USO}: corre con datos reales. \est{SIMULADO}: código probado en simulación. \est{DISEÑO}: definido, sin
+  código. \est{PLAN}: queda para después, con línea discontinua.}\label{fig:solucion}
+\end{figure}

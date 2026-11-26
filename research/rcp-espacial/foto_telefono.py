@@ -8,6 +8,7 @@
 El telefono tiene que estar desbloqueado. Samsung usa las teclas de volumen como obturador.
 """
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -49,14 +50,23 @@ def vincular(codigo, ip=None):
     conectar(destino.split(":")[0])
 
 
+def fijar_serial():
+    """adb puede ver el mismo telefono dos veces (IP:puerto y nombre mDNS): se fija uno para todos los comandos."""
+    ds = dispositivos()
+    if ds:
+        por_ip = [d for d in ds if re.match(r"^\d+\.\d+\.\d+\.\d+:\d+$", d)]
+        os.environ["ANDROID_SERIAL"] = (por_ip or ds)[0]
+    return ds
+
+
 def conectar(ip_sola=None):
-    if dispositivos():
+    if fijar_serial():
         return
     for destino in servicios_mdns("_adb-tls-connect", espera=20):
         if ip_sola is None or destino.startswith(ip_sola + ":"):
             r = adb("connect", destino, check=False)
             print((r.stdout + r.stderr).strip())
-            if dispositivos():
+            if fijar_serial():
                 return
     sys.exit("no pude conectar: en Depuracion inalambrica copia la IP:puerto y corre  adb connect IP:PUERTO")
 

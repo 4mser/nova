@@ -26,6 +26,8 @@ RESCATISTA = 0.7             # franja al costado para arrodillarse
 ZONA = (CUERPO[0], CUERPO[1] + RESCATISTA)   # 2,0 x 1,3 m
 ZONA_JUSTA = (1.8, 1.1)
 RADIO_MAX = 8.0              # m: mas lejos no se usa para la grilla
+RESPALDO_PISO = 0.3          # via geometrica: fraccion minima de piso etiquetado entre los puntos del plano
+ALTURA_CAM_MIN = 0.5         # m: con la camara mas cerca del plano, ese plano no es el piso (fotos 735 y 874)
 AVISO = ("Prototipo de investigacion. No usar en una emergencia real: ante un paro cardiaco, llama al 131 "
          "y sigue las instrucciones del operador.")
 
@@ -45,7 +47,7 @@ ES = {"floor": "piso", "rug": "alfombra", "bed": "cama", "sofa": "sofa", "armcha
       "mirror": "espejo", "computer": "computador", "monitor": "monitor", "basket": "canasto", "bag": "bolso",
       "plaything": "juguete", "radiator": "radiador", "fan": "ventilador", "ashcan": "basurero", "vase": "florero",
       "book": "libro", "chandelier": "lampara", "light": "luz", "pool table": "mesa de pool", "bar": "barra",
-      "bottle": "botella", "flower": "flores", "clock": "reloj", "towel": "toalla", "apparel": "ropa",
+      "bottle": "botella", "glass": "vaso", "crt screen": "pantalla", "screen": "pantalla", "flower": "flores", "clock": "reloj", "towel": "toalla", "apparel": "ropa",
       "bicycle": "bicicleta", "dishwasher": "lavavajillas", "microwave": "microondas", "trade name": "letrero"}
 SUELO = {"floor", "rug", "grass", "sidewalk", "earth", "path", "sand", "field", "land", "runway"}
 BLANDO = {"bed", "sofa", "armchair", "cushion", "pillow", "blanket", "ottoman", "cradle", "seat"}
@@ -170,6 +172,20 @@ def ajustar_piso(P, N, cat, valido, hay_normales):
     return n, d, "geometria", rms, avisos
 
 
+def fiabilidad_piso(metodo, P, n, d, cat, valido, hay_etiquetas):
+    """(fiable, motivo). La via geometrica elige el plano mas lejano que mira hacia arriba, aunque sea una mesa o
+    un muro mal orientado (fotos 491, 735 y 874 del 25-11). Si la segmentacion dice que ese plano es casi todo otra
+    cosa, o la camara queda casi encima de el, no es el piso."""
+    if d < ALTURA_CAM_MIN:
+        return False, f"la camara quedo a {d:.2f} m del plano"
+    if metodo == "geometria" and hay_etiquetas:
+        cerca = valido & (np.abs(np.where(valido[..., None], P, 0.0) @ n + d) < 0.03)
+        frac = float((cat[cerca] == CAT["suelo"]).mean()) if cerca.any() else 0.0
+        if frac < RESPALDO_PISO:
+            return False, f"solo el {frac * 100:.0f} % del plano es piso segun la segmentacion"
+    return True, None
+
+
 def marco_piso(n, d):
     """Filas de R = ejes del piso en coordenadas de camara: x (derecha), y (adelante), z (arriba)."""
     z = n / np.linalg.norm(n)
@@ -275,6 +291,42 @@ def buscar_zonas(libre, grilla, ref, peligro, n_max=3):
     return []
 
 
+def sombra_en_piso(mascara, K, R, O, grilla):
+    """Celdas del piso que tapa una máscara de la imagen. Los píxeles recortados no tienen punto 3D, pero sí
+    rayo: cada uno se lleva hasta el plano del piso. Para alguien acostado es casi su huella; para alguien de pie,
+    una sombra larga detrás de él (por eso zonas_junto_a la corta cerca del paciente)."""
+    H, W = mascara.shape
+    v, u = np.nonzero(mascara)
+    vacia = np.zeros((grilla.ny, grilla.nx), bool)
+    if len(u) == 0:
+        return vacia
+    fx, fy, cx, cy = float(K[0, 0]), float(K[1, 1]), float(K[0, 2]), float(K[1, 2])
+    if fx < 5:  # intrínsecos normalizados por el tamaño de la imagen (MoGe-2)
+        fx, cx, fy, cy = fx * W, cx * W, fy * H, cy * H
+    r = np.stack([(u + 0.5 - cx) / fx, (v + 0.5 - cy) / fy, np.ones(len(u))], 1) @ R.T
+    c = a_piso(np.zeros(3), R, O)  # la cámara en el marco del piso: (0, 0, altura)
+    baja = r[:, 2] < -1e-6
+    if not baja.any():
+        return vacia
+    t = c[2] / -r[baja, 2]
+    return grilla.contar(c[:2] + t[:, None] * r[baja, :2]) >= 1
+
+
+def zonas_junto_a(grilla, libre, ocupado, peligro, xy, sombra=None):
+    """Zonas de RCP junto a la posición del paciente que da su gemelo, cuando la foto no lo ve. Puede usar el
+    piso que él mismo tapa: la sombra de su máscara a menos de medio cuerpo (1 m) del torso o, sin máscara, un
+    círculo del ancho del cuerpo. Ese piso no se exporta como libre: solo sirve para su propia zona."""
+    iy, ix = np.indices((grilla.ny, grilla.nx))
+    cx, cy = grilla.centro(ix, iy)
+    dist = np.hypot(cx - xy[0], cy - xy[1])
+    if sombra is None:
+        huella = dist <= CUERPO[1]
+    else:
+        huella = sombra & (dist <= CUERPO[0] / 2)
+    huella &= ~ocupado & ~peligro & ~libre
+    return buscar_zonas(libre | huella, grilla, xy, peligro), huella
+
+
 # ---------------------------------------------------------------- escena
 
 def componentes(mascara, minimo):
@@ -318,6 +370,9 @@ def construir_estado(m, info=None):
     hay_normales = bool(np.mean(np.abs(N[valido]).sum(-1) > 0.5) > 0.5)
 
     n, d, metodo, rms, avisos = ajustar_piso(P, N, cat, valido, hay_normales)
+    fiable, motivo_piso = fiabilidad_piso(metodo, P, n, d, cat, valido, hay_etiquetas)
+    if not fiable:
+        avisos.append(f"el plano encontrado no es el piso ({motivo_piso}): la foto no sirve para buscar espacio")
     R, O = marco_piso(n, d)
     Q = np.full_like(P, np.nan)
     Q[valido] = a_piso(P[valido], R, O)
@@ -345,7 +400,8 @@ def construir_estado(m, info=None):
     peligro = (grilla.contar(Q[pel_pt][:, :2]) >= 2) | (grilla.contar(Q[desnivel_pt][:, :2]) >= 5)
     persona_celdas = grilla.contar(Q[pers_pt][:, :2]) >= 2
     libre = grilla.contar(Q[libre_pt][:, :2]) >= 1
-    libre = ndimage.binary_closing(libre, np.ones((3, 3), bool)) & ~ocupado & ~peligro
+    # lo que tapa una persona no se vio: nunca es libre, aunque el cierre rellene huecos alrededor
+    libre = ndimage.binary_closing(libre, np.ones((3, 3), bool)) & ~ocupado & ~peligro & ~persona_celdas
 
     # objetos y superficies (componentes conexas de cada clase en la imagen)
     minimo = max(300, int(0.002 * H * W))
@@ -376,6 +432,7 @@ def construir_estado(m, info=None):
 
     # paciente: la persona mas grande en la foto
     paciente = None
+    huella = np.zeros_like(libre)
     lbl, keep = componentes((cat == CAT["persona"]) & valido, max(500, int(0.003 * H * W)))
     if keep:
         tam = {j: int((lbl == j).sum()) for j in keep}
@@ -401,9 +458,11 @@ def construir_estado(m, info=None):
         if h5 < 0.15:
             sobre = dict(nombre="piso", categoria="suelo", firme=True, objeto=None)
         else:
-            cands = [i for i in ids if objetos[i - 1]["categoria"] in ("blando", "elevado")]
+            # comp_id guarda el número del objeto (o<k>), no su lugar en la lista, que se ordenó por tamaño
+            por_num = {int(o["id"][1:]): o for o in objetos}
+            cands = [i for i in ids if por_num[i]["categoria"] in ("blando", "elevado")]
             if cands:
-                o = objetos[np.bincount(cands).argmax() - 1]
+                o = por_num[int(np.bincount(cands).argmax())]
                 sobre = dict(nombre=o["nombre"], categoria=o["categoria"], firme=o["firme"], objeto=o["id"])
             else:
                 sobre = dict(nombre="algo elevado sin identificar", categoria="elevado", firme=None, objeto=None)
@@ -412,11 +471,25 @@ def construir_estado(m, info=None):
                         altura_max_m=round(float(h98), 2), largo_visible_m=round(largo, 2),
                         cortado_en_borde=borde, pixeles=tam[j])
         if sobre["categoria"] == "suelo":
-            libre = libre | (persona_celdas & ~ocupado & ~peligro)
-        # el paciente no cuenta como peligro ni como obstaculo para su propia zona
+            # huella: el piso que tapa el paciente. Nadie lo vio, asi que no se exporta como libre, pero el
+            # paciente esta ahi acostado: su propia zona de RCP si puede usarlo.
+            huella = (grilla.contar(Q[msk & cerca & (h < 2.0)][:, :2]) >= 2) & ~ocupado & ~peligro
 
-    ref = paciente["torso"][:2] if paciente else [0.0, 0.0]
-    zonas = buscar_zonas(libre, grilla, ref, peligro)
+    # Con el recorte, el paciente no se ve en la foto: la zona se busca junto a la posición de su gemelo (si
+    # viene) y no junto a la cámara.
+    xy_gemelo = info.get("paciente_xy")
+    if paciente is None and xy_gemelo is not None:
+        ref, tipo_ref = [float(v) for v in xy_gemelo[:2]], "gemelo"
+        sombra = (sombra_en_piso(np.asarray(m["mascara_personas"], bool), m["intrinsecos"], R, O, grilla)
+                  if "mascara_personas" in m else None)
+        zonas, huella = zonas_junto_a(grilla, libre, ocupado, peligro, ref, sombra)
+    else:
+        ref = paciente["torso"][:2] if paciente else [0.0, 0.0]
+        tipo_ref = "paciente" if paciente else "camara"
+        zonas = buscar_zonas(libre | huella, grilla, ref, peligro)
+
+    if not fiable:   # en el marco de un plano equivocado nada de la grilla es cierto
+        libre, huella, zonas = np.zeros_like(libre), np.zeros_like(huella), []
 
     fx_norm = float(m["intrinsecos"][0, 0])
     fov = math.degrees(2 * math.atan(0.5 / fx_norm)) if fx_norm < 5 else math.degrees(2 * math.atan(W / 2 / fx_norm))
@@ -425,37 +498,147 @@ def construir_estado(m, info=None):
     estado = dict(
         version=1, aviso=AVISO,
         fuente=dict(nombre=info.get("nombre"), tamano_px=[W, H], fov_x_grados=round(fov, 1),
+                    personas_recortadas_px=(int(np.asarray(m["mascara_personas"]).sum())
+                                            if "mascara_personas" in m else None),
                     geometria=info.get("modelo_geometria", "MoGe-2"), segmentacion=info.get("segmentador"),
                     fov_desde_exif=info.get("fov_x_dado")),
         marco=dict(descripcion="metros; x a la derecha y y hacia adelante sobre el piso, z hacia arriba; "
                                "origen en el piso bajo la camara",
                    altura_camara_m=round(d, 2), metodo_piso=metodo, planitud_piso_rms_cm=round(rms * 100, 1),
+                   piso_fiable=fiable, motivo_piso=motivo_piso,
                    avisos=avisos),
         piso=dict(libre_visible_m2=round(float(libre.sum()) * CELDA ** 2, 2),
                   ocupado_m2=round(float(ocupado.sum()) * CELDA ** 2, 2), celda_m=CELDA,
-                  nota="lo que la foto no ve cuenta como desconocido, nunca como libre"),
+                  huella_paciente_m2=round(float(huella.sum()) * CELDA ** 2, 2),
+                  nota="lo que la foto no ve cuenta como desconocido, nunca como libre; el piso bajo el "
+                       "paciente solo cuenta para su propia zona"),
         superficies=superficies[:12], objetos=otros[:12],
         peligros=[dict(id=o["id"], tipo=o["peligro"], nombre=o["nombre"], centro=o["centro"]) for o in otros
                   if o["categoria"] == "peligro"],
         paciente=paciente,
-        referencia=dict(tipo="paciente" if paciente else "camara", xy=[round(float(v), 2) for v in ref]),
+        referencia=dict(tipo=tipo_ref, xy=[round(float(v), 2) for v in ref]),
         vitales=dict(presion_mmHg=None, pulso_lpm=None, spo2=None,
                      fuente="sin conectar (siguiente etapa: monitor BLE 0x1810 por MQTT)"),
         candidatos_rcp=zonas)
     estado["instrucciones"] = instrucciones(estado)
     extras = dict(Q=Q, cat=cat, valido=valido, grilla=grilla, libre=libre, ocupado=ocupado, peligro=peligro,
-                  persona=persona_celdas, R=R, O=O)
+                  persona=persona_celdas, huella_paciente=huella, R=R, O=O, comp_id=comp_id)  # comp_id: píxel -> o<k>
     return estado, extras
 
 
+def grafo_escena(e, camaras=None):
+    """Grafo de la escena: nodos con posicion 3D (marco del piso) y aristas con la relacion entre ellos."""
+    objs = [o for o in e["superficies"] + e["objetos"] if o["altura_min_m"] < 1.8]
+    suelos = [o for o in objs if o["categoria"] == "suelo"]
+    piso_pos = max(suelos, key=lambda o: o.get("pixeles", o.get("puntos", 0)))["centro"] if suelos else [0, 0, 0]
+    nodos = [dict(id="piso", nombre="piso", categoria="suelo", pos=[piso_pos[0], piso_pos[1], 0.0])]
+    aristas = []
+    otros = [o for o in objs if o["categoria"] != "suelo"]
+
+    def d2(a, b):
+        return round(math.hypot(a[0] - b[0], a[1] - b[1]), 2)
+
+    # sin un piso fiable las alturas se miden desde un plano equivocado: no se dice que nada este «sobre» nada
+    fiable = e.get("marco", {}).get("piso_fiable", True)
+    for o in otros:
+        nodos.append(dict(id=o["id"], nombre=o["nombre"], categoria=o["categoria"], pos=o["centro"]))
+        if not fiable:
+            continue
+        if o["altura_min_m"] < 0.15:
+            aristas.append(dict(de=o["id"], a="piso", rel="sobre"))
+        else:
+            # apoyado en otro objeto: el que llega hasta su base, con el centro mas abajo (asi no hay ciclos; la base
+            # no sirve porque de un escritorio a veces solo se ve la cubierta) y de otro tipo (una silla sobre una
+            # silla es una silla partida en dos), con al menos la mitad de su huella; gana el de mejor contacto
+            bajo = [b for b in otros if b is not o and b["nombre"] != o["nombre"]
+                    and b["centro"][2] < o["centro"][2]
+                    and b["dims_m"][0] * b["dims_m"][1] >= 0.5 * o["dims_m"][0] * o["dims_m"][1]
+                    and abs(b["altura_max_m"] - o["altura_min_m"]) < 0.3
+                    and d2(b["centro"], o["centro"]) < max(b["dims_m"][0], b["dims_m"][1]) / 2 + 0.1]
+            if bajo:
+                b = min(bajo, key=lambda b: abs(b["altura_max_m"] - o["altura_min_m"]))
+                aristas.append(dict(de=o["id"], a=b["id"], rel="sobre"))
+    for i, o in enumerate(otros):  # vecinos cercanos, a lo mas dos por objeto
+        cerca = sorted((d2(o["centro"], b["centro"]), b["id"]) for b in otros[i + 1:])
+        for dist, bid in cerca[:2]:
+            if dist < 0.9:
+                aristas.append(dict(de=o["id"], a=bid, rel="junto a", dist=dist))
+    p = e["paciente"]
+    gemelo = e.get("referencia", {}).get("tipo") == "gemelo"
+    if p:
+        nodos.append(dict(id="paciente", nombre=f"paciente ({p['postura']})", categoria="persona", pos=p["torso"]))
+        if fiable:
+            aristas.append(dict(de="paciente", a=p["sobre"]["objeto"] or "piso", rel="sobre"))
+    elif gemelo:   # la foto no lo ve (recorte): su lugar viene del gemelo
+        nodos.append(dict(id="paciente", nombre="paciente (gemelo)", categoria="persona",
+                          pos=[*e["referencia"]["xy"], 0.0]))
+    if camaras is not None and len(camaras):
+        c = camaras[0]
+        nodos.append(dict(id="camara", nombre="camara", categoria="camara", pos=[round(float(v), 2) for v in c]))
+    ref_id = "paciente" if (p or gemelo) else ("camara" if camaras is not None and len(camaras) else None)
+    for z in e["candidatos_rcp"]:
+        nodos.append(dict(id=z["id"], nombre=f"RCP {z['id'][1:]}", categoria="zona", pos=[*z["centro"], 0.0]))
+        aristas.append(dict(de=z["id"], a="piso", rel="en"))
+        if ref_id:
+            aristas.append(dict(de=ref_id, a=z["id"], rel=f"a {z['distancia_referencia_m']:.1f} m",
+                                dist=z["distancia_referencia_m"]))
+        for pe in e["peligros"]:
+            dist = d2(pe["centro"], z["centro"])
+            if dist < 2.5:
+                aristas.append(dict(de=pe["id"], a=z["id"], rel=f"peligro a {dist:.1f} m", dist=dist))
+    return dict(nodos=nodos, aristas=aristas)
+
+
+def exportar_visor(carpeta, Q, col, cat, camaras=None, max_puntos=400000, cuadro=None):
+    """visor_nube.bin (xyz float32, rgb uint8, categoria uint8) + visor.json para visor/index.html.
+
+    Con `cuadro` (de que cuadro salio cada punto) los puntos van ordenados por cuadro y visor.json trae
+    `cortes`: cuantos puntos hay hasta cada cuadro, para que el visor muestre la nube armandose."""
+    ok = np.isfinite(Q).all(1) & (Q[:, 2] < 2.5) & (np.hypot(Q[:, 0], Q[:, 1]) < RADIO_MAX)
+    idx = np.flatnonzero(ok)
+    if len(idx) > max_puntos:
+        idx = np.sort(np.random.default_rng(0).choice(idx, max_puntos, replace=False))
+    cortes = None
+    if cuadro is not None:
+        idx = idx[np.argsort(cuadro[idx], kind="stable")]
+        S = int(cuadro.max()) + 1
+        cortes = np.cumsum(np.bincount(cuadro[idx].astype(np.int64), minlength=S)).tolist()
+    q = Q[idx].astype(np.float32)
+    with open(Path(carpeta) / "visor_nube.bin", "wb") as f:
+        f.write(q.tobytes())
+        f.write(np.ascontiguousarray(col[idx], dtype=np.uint8).tobytes())
+        f.write(np.ascontiguousarray(cat[idx], dtype=np.uint8).tobytes())
+    meta = dict(n=int(len(idx)), camaras=[[round(float(v), 3) for v in c] for c in (camaras if camaras is not None
+                                                                                      else [])],
+                min=[round(float(v), 3) for v in q.min(0)] if len(q) else [0, 0, 0],
+                max=[round(float(v), 3) for v in q.max(0)] if len(q) else [0, 0, 0])
+    if cortes is not None:
+        meta["cortes"] = [int(c) for c in cortes]
+    (Path(carpeta) / "visor.json").write_text(json.dumps(meta), encoding="utf-8")
+
+
 def instrucciones(e):
-    t = ["Llama al 131 (SAMU) y pide que alguien traiga un DEA."]
+    t = ["Avisa a los colaboradores que estén cerca y pide que alguien traiga el DEA."]
+    if not e["marco"].get("piso_fiable", True):
+        t.append(f"No encontré el piso en esta foto ({e['marco']['motivo_piso']}): no la uso para buscar espacio. "
+                 "Saca otra con un tercio de piso a la vista.")
     p, zs = e["paciente"], e["candidatos_rcp"]
     z = zs[0] if zs else None
     ref = e["referencia"]["xy"]
     donde = (lambda z: f"a {z['distancia_referencia_m']:.1f} m, "
                        f"{direccion((z['centro'][0] - ref[0], z['centro'][1] - ref[1]))} (vista desde la foto)")
-    if p is None:
+    if p is None and e["referencia"]["tipo"] == "gemelo":
+        t.append("El paciente no se ve en la foto (las personas se sacan del mapa): su posición viene de su gemelo.")
+        if z and z["distancia_referencia_m"] < 0.7:
+            t.append("Hay espacio donde está: hazle la RCP ahi mismo, sin moverlo.")
+        elif z:
+            t.append(f"No hay espacio libre a su alrededor: despeja o muevelo lo justo a la zona 1, {donde(z)}.")
+    elif p is None and e["fuente"].get("personas_recortadas_px"):
+        t.append("Las personas de la foto se sacaron del mapa y se siguen aparte (gemelos): uso como referencia el "
+                 "lugar desde donde la sacaste.")
+        if z:
+            t.append(f"Zona 1 para la RCP: {donde(z)}.")
+    elif p is None:
         t.append("No veo a una persona en la foto: uso como referencia el lugar desde donde la sacaste.")
         if z:
             t.append(f"Zona 1 para la RCP: {donde(z)}.")
@@ -678,6 +861,10 @@ def procesar(carpeta):
     estado, extras = construir_estado(m, info)
     err = error_proyeccion(m)
     estado["fuente"]["error_reproyeccion_px"] = round(err, 2)
+    camara = np.array([[0.0, 0.0, estado["marco"]["altura_camara_m"]]])
+    estado["grafo"] = grafo_escena(estado, camara)
+    v = extras["valido"]
+    exportar_visor(carpeta, extras["Q"][v], m["rgb"][v], extras["cat"][v], camara)
     (carpeta / "estado_del_mundo.json").write_text(json.dumps(estado, ensure_ascii=False, indent=2), encoding="utf-8")
     dibujar(estado, extras, m, carpeta)
     return pagina(estado, carpeta)

@@ -1,0 +1,66 @@
+\chapter*{Resumen}
+\addcontentsline{toc}{chapter}{Resumen}
+
+El sistema ayuda a hacer una RCP con lo que hay en el lugar. Arma un modelo del mundo de la pieza, sin
+personas, sigue en vivo a cada persona con su posición y sus signos vitales, y, si alguien entra en paro,
+decide quién comprime, quién trae el DEA y quién releva, y les avisa a los colaboradores. No llama a los
+servicios de emergencia: está pensado para actuar en el momento con los colaboradores que hay. Este
+documento describe esa arquitectura, con un diagrama para cada parte y las cifras de una vuelta real.
+
+El modelo del mundo se arma solo con fotos, nunca con video. En la versión actual son fotos guiadas del
+celular; en NOVA Station serán sus cámaras de profundidad. Un kernel privado de Kaggle corre primero
+Mask2Former, que le pone una clase a cada píxel y marca a las personas. Esa máscara se agranda, se rellena
+de gris, y MoGe-2 recibe la foto sin personas y entrega un punto 3D en metros por píxel. Lo que tapaba una
+persona queda desconocido, nunca libre. El núcleo del PC, sin redes, encuentra el piso, arma una grilla
+de 5~cm, busca zonas de RCP de 2,0 por 1,3~m y escribe el estado y el grafo del mundo; el mapa de la ronda
+une todas las fotos.
+
+Las personas corren aparte y no esperan al mundo. Una cámara de seguimiento usa el video solo en vivo,
+para dar la posición de cada persona en el marco del piso. Un reloj por persona da los signos vitales con
+el contrato de datos de NOVA, y se une a su persona con NFC o QR al iniciar sesión. Con eso se arman los
+gemelos, y un monitor con las reglas de NOVA detecta la sospecha de paro, incluida la pérdida de pulso,
+que el contrato de NOVA no deja pasar como medición.
+
+El orquestador es un generador de problemas con la estructura de ContextMatters, escrito en código y sin
+LLM: genera el problema con el mundo y los gemelos, reparte los roles por tiempo de llegada, comprueba que
+cada rol apunte a alguien ubicado y, si no se puede, relaja la meta de $G_0$ (comprimir y traer el DEA) a
+$G_3$ (buscar al paciente). Los avisos van a los colaboradores: instrucciones con rol a los que están
+cerca, difusión por Notife a todos, voz en la sala y el evento a NOVA. Notife manda el mensaje por la
+radio FM, sin internet ni red celular.
+
+No todo está en el mismo punto. La capa del mundo corre con datos reales: la vuelta del 25-11 dejó 7
+fotos, y el kernel con el orden nuevo repitió la foto 1 con resultados idénticos. El recorte de las
+personas antes de MoGe-2 no pasó la prueba de relleno, hecha con siluetas sintéticas, y la segunda
+prueba, con una persona real pegada en las fotos, no alcanzó a decidir el orden de las redes: lo decide
+la captura nueva. El monitor y el orquestador se probaron
+con personas simuladas sobre el mundo real de esa foto. El reloj, la cámara de seguimiento y Notife todavía son diseño o plan. La versión
+del 7 de diciembre es más arcaica que la final, pero tiene la misma idea, y cada bloque de los diagramas
+dice si entra en ella.
+
+El \cref{cap:recorrido} muestra el sistema completo y sigue una foto en 29 pasos; los siguientes amplían
+el celular, las dos redes, el estado del mundo de la vuelta y, al final, las personas y el aviso. Todas
+las cifras salen de las constantes del código, de la vuelta del 25-11 o de scripts que corren el código
+con datos simulados, y lo dicen. Es un prototipo de investigación: no debe usarse en una emergencia real,
+donde corresponde llamar al 131.
+
+\bigskip
+\noindent\fbox{\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+\textbf{Qué cambió el 26-11}\par\smallskip
+\footnotesize\setlength\tabcolsep{4pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.1cm}
+    >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+ & \textbf{Antes} & \textbf{Ahora}\\
+\midrule
+Las redes & MoGe-2 y Mask2Former, por separado sobre la foto entera. & Mask2Former primero; MoGe-2 recibe
+  la foto con las personas en gris.\\
+Las personas & Una clase más del mapa; el paciente salía de la foto. & Fuera del mapa, como desconocido;
+  se siguen aparte, como gemelos.\\
+El video & Nunca. & Solo en vivo, para seguir a las personas; el mapa sigue siendo con fotos.\\
+Los signos vitales & No había. & Un reloj por persona y el monitor con las reglas de NOVA.\\
+El piso bajo el paciente & Salía como libre. & Huella: no es libre, pero su zona de RCP puede usarla.\\
+La decisión & Instrucciones fijas desde el estado del mundo. & Generador de problemas: roles de comprimir,
+  traer el DEA y relevar.\\
+El aviso & Un texto fijo, el mismo para todos. & Solo a los colaboradores: instrucciones con rol, Notife, voz y
+  NOVA.\\
+\end{tabularx}
+\end{minipage}}
