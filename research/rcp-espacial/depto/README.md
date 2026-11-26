@@ -8,11 +8,12 @@ mundo del departamento. Las redes corren en Kaggle; en el PC solo hay geometría
 |---|---|---|
 | 1 | `ingestar.py` | carpeta de fotos → `manifiesto.csv` (pieza, punto, foto de puerta, rumbo, cabeceo, lente) |
 | 2 | `registrar.py`, `kaggle_registro.py`, `registro.py` | MapAnything en Kaggle (GPU T4) → poses en el marco común del piso, prueba de la ronda contra el giroscopio → `poses.json` |
-| 3 | `unir.py` | grillas de cada foto → una grilla con evidencia (log-odds) |
+| 3 | `unir.py` | grillas de cada foto + `poses.json` → una grilla con evidencia (log-odds), zonas de RCP y `planta.png` |
 
 ```
 python -m depto.ingestar fotos/depto_AAAAMMDD --salida trabajo/depto/manifiesto.csv
 python -m depto.registrar subir trabajo/depto/manifiesto.csv --nombre depto_AAAAMMDD
+python -m depto.unir trabajo/depto/manifiesto.csv --nombre depto_AAAAMMDD
 ```
 
 ## Modelos y licencias
