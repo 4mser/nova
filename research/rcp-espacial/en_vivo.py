@@ -49,6 +49,7 @@ class Vivo:
         self.al_guardar = None          # guiado.Escaneo.nueva_foto
         self.guia = {"tipo": "primera", "mensaje": "Saca la primera foto.", "n_fotos": 0, "avisos": [], "tomas": []}
         self.mapa = None
+        self.depto = False              # --depto: la pagina del celular pide la pieza, el punto y si es foto de puerta
         self.nube = None                # bytes: xyz float32 y despues rgb uint8 (la maqueta 3D, guiado.py)
 
     def poner_cuadro(self, datos, orientacion=None):
@@ -122,6 +123,15 @@ def numeros(q, claves):
     return v if v and all(math.isfinite(x) for x in v.values()) else None
 
 
+def texto_corto(q, clave, maximo=40):
+    """Un campo de texto del celular (pieza, punto): solo letras, numeros, espacio, guion y guion bajo."""
+    import re
+    if clave not in q:
+        return None
+    t = re.sub(r"[^\w \-]", "", q[clave][0], flags=re.UNICODE).strip()[:maximo]
+    return t or None
+
+
 class Manejador(BaseHTTPRequestHandler):
     vivo: Vivo = None
 
@@ -130,7 +140,8 @@ class Manejador(BaseHTTPRequestHandler):
         if ruta == "/":
             return self.enviar(200, ESCRITORIO.encode("utf-8"), "text/html; charset=utf-8")
         if ruta == "/celular":
-            return self.enviar(200, CELULAR.encode("utf-8"), "text/html; charset=utf-8")
+            html = CELULAR.replace("const DEPTO = false;", "const DEPTO = true;") if self.vivo.depto else CELULAR
+            return self.enviar(200, html.encode("utf-8"), "text/html; charset=utf-8")
         if ruta == "/api/estado":
             return self.json(self.vivo.estado())
         if ruta == "/api/guia":
@@ -178,6 +189,11 @@ class Manejador(BaseHTTPRequestHandler):
             self.vivo.poner_cuadro(datos, orientacion)
             return self.enviar(204, b"", None)
         meta = {"rumbo": None, "cabeceo": None, **(orientacion or {}), "sesion": q.get("sesion", [None])[0]}
+        for clave in ("pieza", "punto"):           # modo departamento (en_vivo.py --depto); sin ellos, como antes
+            if texto_corto(q, clave) is not None:
+                meta[clave] = texto_corto(q, clave)
+        if "puerta" in q:
+            meta["puerta"] = q["puerta"][0] in ("1", "true", "si")
         try:
             info = self.vivo.guardar_foto(datos, meta)
         except Exception as e:  # una foto ilegible no debe botar el servidor
@@ -284,9 +300,12 @@ def main():
     ap.add_argument("--retomar", action="store_true", help="seguir la ultima ronda de fotos (tras un reinicio)")
     ap.add_argument("--vincular", metavar="CODIGO")
     ap.add_argument("--ip", help="IP:PUERTO de la ventana de vinculacion, si no lo encuentra solo")
+    ap.add_argument("--depto", action="store_true",
+                    help="modo departamento: la pagina del celular pide pieza, punto y foto de puerta (docs/captura_depto.md)")
     a = ap.parse_args()
     sys.path.insert(0, str(RAIZ))
     vivo = Vivo(RAIZ / "fotos", Path(a.imagen) if a.imagen else imagen_inicial())
+    vivo.depto = a.depto
     import guiado
     escaneo = guiado.Escaneo(vivo, procesar=not a.sin_procesar)
     vivo.al_guardar = escaneo.nueva_foto
@@ -607,15 +626,41 @@ video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
 #estado{font-size:14px;text-align:center;text-shadow:0 1px 2px #000}
 #foto{width:78px;height:78px;border-radius:50%;border:5px solid #fff;background:#ffffff33;font-size:0}
 #foto:active{transform:scale(.94)} #foto:disabled{opacity:.4}
+#depto{display:flex;gap:8px;justify-content:center;align-items:center;margin-top:8px;flex-wrap:wrap}
+#depto input[type=text]{font-size:16px;padding:6px 8px;border-radius:8px;border:1px solid #fff8;background:#000a;
+  color:#fff;width:9em} #depto #punto{width:4em}
+#depto label{font-size:15px;padding:6px 10px;border-radius:8px;border:1px solid #fff8;background:#000a}
+#depto label:has(input:checked){background:#facc15;color:#000;border-color:#facc15}
 </style>
 </head>
 <body>
 <video id="v" autoplay playsinline muted></video>
-<div id="arriba"><div id="msg">Conectando…</div></div>
+<div id="arriba"><div id="msg">Conectando…</div>
+<div id="depto" hidden><input type="text" id="pieza" placeholder="pieza" maxlength="40" autocomplete="off">
+<input type="text" id="punto" placeholder="punto" maxlength="8" autocomplete="off">
+<label><input type="checkbox" id="puerta"> foto de puerta</label></div></div>
 <div id="hud" hidden><div id="flecha"></div><div id="cuanto"></div></div>
 <div id="barra"><div id="estado">Abriendo la cámara…</div><button id="foto" aria-label="Sacar foto">Sacar foto</button></div>
 <script>
 const v = document.getElementById("v"), boton = document.getElementById("foto");
+const DEPTO = false;   // en_vivo.py --depto lo cambia: pieza, punto y foto de puerta van con cada foto
+const campo = (id) => document.getElementById(id);
+if (DEPTO) {
+  campo("depto").hidden = false;
+  for (const id of ["pieza", "punto"]) {
+    try { campo(id).value = localStorage.getItem("depto_" + id) || ""; } catch (e) {}
+    campo(id).onchange = () => { try { localStorage.setItem("depto_" + id, campo(id).value); } catch (e) {} };
+  }
+}
+const extraDepto = () => {
+  if (!DEPTO) return "";
+  let q = "";
+  for (const id of ["pieza", "punto"]) {
+    const t = campo(id).value.trim();
+    if (t) q += `&${id}=${encodeURIComponent(t)}`;
+  }
+  return q + (campo("puerta").checked ? "&puerta=1" : "");
+};
 const estado = (t) => { document.getElementById("estado").textContent = t; };
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 const sesion = Math.random().toString(36).slice(2, 10);
@@ -711,7 +756,8 @@ boton.onclick = async () => {
       ajustes = { imageWidth: c.imageWidth.max, imageHeight: c.imageHeight.max };
     } catch (e) {}
     const foto = await capturador.takePhoto(ajustes);
-    const q = `?sesion=${sesion}` + (o ? `&rumbo=${o.rumbo.toFixed(2)}&cabeceo=${o.cabeceo.toFixed(2)}` : "");
+    const q = `?sesion=${sesion}` + (o ? `&rumbo=${o.rumbo.toFixed(2)}&cabeceo=${o.cabeceo.toFixed(2)}` : "")
+      + extraDepto();
     const r = await fetch("/api/foto" + q, { method: "POST", body: foto });
     if (!r.ok) throw new Error(await r.text());
     const j = await r.json();

@@ -166,3 +166,37 @@ def test_nube_3d_se_sirve_tal_cual(servidor):
     assert pedir(puerto, "GET", "/api/nube.bin")[0] == 404
     vivo.publicar({"tipo": "girar"}, {"nx": 1}, b"abc" * 5)
     assert pedir(puerto, "GET", "/api/nube.bin") == (200, b"abc" * 5)
+
+
+def test_modo_depto_apagado_por_defecto(servidor):
+    _, puerto, _ = servidor
+    html = pedir(puerto, "GET", "/celular")[1].decode()
+    assert "const DEPTO = false;" in html
+
+
+def test_modo_depto_muestra_pieza_y_puerta(servidor):
+    vivo, puerto, _ = servidor
+    vivo.depto = True
+    html = pedir(puerto, "GET", "/celular")[1].decode()
+    assert "const DEPTO = true;" in html and 'id="pieza"' in html and 'id="puerta"' in html
+
+
+def test_foto_guarda_pieza_punto_y_puerta(servidor):
+    _, puerto, tmp = servidor
+    s, datos = pedir(puerto, "POST", "/api/foto?sesion=s&rumbo=1&cabeceo=30&pieza=cocina&punto=B&puerta=1", jpg())
+    j = json.loads(datos)
+    assert s == 200 and j["pieza"] == "cocina" and j["punto"] == "B" and j["puerta"] is True
+    lado = json.loads((tmp / "fotos" / j["nombre"]).with_suffix(".json").read_text(encoding="utf-8"))
+    assert lado["pieza"] == "cocina" and lado["puerta"] is True
+
+
+def test_foto_sin_campos_de_depto_queda_igual_que_antes(servidor):
+    _, puerto, _ = servidor
+    j = json.loads(pedir(puerto, "POST", "/api/foto?sesion=s&rumbo=1&cabeceo=30", jpg())[1])
+    assert "pieza" not in j and "punto" not in j and "puerta" not in j
+
+
+def test_pieza_se_limpia(servidor):
+    _, puerto, _ = servidor
+    j = json.loads(pedir(puerto, "POST", "/api/foto?pieza=%3Cscript%3Ecocina%20grande" + "x" * 80, jpg())[1])
+    assert "<" not in j["pieza"] and len(j["pieza"]) <= 40 and j["pieza"].startswith("scriptcocina grande")
