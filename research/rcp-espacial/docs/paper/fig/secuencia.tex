@@ -1,0 +1,45 @@
+\begin{tikzpicture}[flujo, font=\footnotesize, x=1cm, y=1cm]
+  % carriles; el eje va de 0 a 30 s entre x = 2,6 y 9,6, y de 130 a 340 s entre x = 10,2 y 15,0
+  \foreach \y/\t in {3.6/{Protocolo\\(código)}, 2.4/Personas, 1.2/{Orquestador\\(Qwen{,} Kaggle)},
+      0/{Revisión\\(código)}}
+    {\node[rotulo, align=right, anchor=east, text width=2.2cm] at (2.4,\y) {\t};
+     \draw[black!25] (2.55,\y) -- (15.1,\y);}
+  % eje con corte
+  \draw (2.6,-0.9) -- (9.6,-0.9);
+  \draw (10.2,-0.9) -- (15.0,-0.9);
+  \draw (9.7,-1.05) -- (9.85,-0.75) (9.95,-1.05) -- (10.1,-0.75);
+  \foreach \t/\x in {0/2.6, 10/4.933, 20/7.267, 30/9.6}
+    {\draw (\x,-0.9) -- ++(0,-0.08) node[below, font=\scriptsize] {\t};}
+  \foreach \t/\x in {150/10.657, 200/11.8, 250/12.943, 300/14.086}
+    {\draw (\x,-0.9) -- ++(0,-0.08) node[below, font=\scriptsize] {\t};}
+  \node[font=\scriptsize, anchor=west] at (15.05,-1.08) {s};
+  % protocolo en t = 0
+  \node[caja=cvivo, text width=3.9cm, font=\scriptsize, anchor=west, minimum height=6mm] (pr) at (2.65,3.6)
+    {meta \DmMeta, roles e instrucciones, en ms};
+  \draw[linea] (2.75,3.3) -- (2.75,2.47);
+  % personas
+  \foreach \x/\t in {4.98/{P2 comprime\\\DmLlegaComp~s}, 7.173/{llega el DEA\\\DmLlegaDea~s},
+      8.9/{P1 en el piso\\\DmPisoSim~s}}
+    {\fill[cvivo] (\x,2.4) circle (2.2pt); \node[rotulo, font=\scriptsize, above] at (\x,2.45) {\t};}
+  % orquestador: barras de tiempo, en naranja claro sin pensar y en naranja pensando
+  \draw[dashed, linea] (2.95,3.3) -- (2.95,1.55);
+  \node[rotulo, font=\scriptsize, anchor=west] at (3.0,1.8) {memoria y hechos (\DmPenTokPrompt{} tokens)};
+  \fill[corq!40] (2.6,1.33) rectangle (9.6,1.5);
+  \fill[corq!40] (10.2,1.33) rectangle (10.611,1.5);
+  \fill[corq] (2.6,0.9) rectangle (9.6,1.07);
+  \fill[corq] (10.2,0.9) rectangle (14.703,1.07);
+  \node[font=\scriptsize, anchor=west] at (10.7,1.42) {sin pensar: $\approx$\DmSinFrio~s en frío};
+  \node[font=\scriptsize, anchor=east] at (14.65,0.72) {pensando: \DmPenSegRedondo~s, \DmPenTokSal{} tokens};
+  % revisión
+  \node[draw=crev, fill=crev!25, diamond, minimum size=3mm, inner sep=0pt] (r1) at (10.611,0) {};
+  \node[draw=crev, fill=crev!25, diamond, minimum size=3mm, inner sep=0pt] (r2) at (14.703,0) {};
+  \draw[linea] (10.611,1.33) -- (r1);
+  \draw[linea] (14.703,0.9) -- (r2);
+  \node[rotulo, font=\scriptsize, anchor=south west] at (10.75,0.02)
+    {\DmSinOk{} ok, \DmSinAviso{} avisos, \DmSinRechazo{} rechazos};
+  \node[rotulo, font=\scriptsize, anchor=north east] at (14.6,-0.12)
+    {\DmPenOk{} ok, \DmPenAviso{} avisos, \DmPenRechazo{} rechazo};
+  \draw[linea] (r2.east) .. controls (15.25,0.8) and (15.2,1.9) .. (14.85,2.37);
+  \node[rotulo, font=\scriptsize, anchor=west, text width=3.0cm, align=left] at (11.0,2.6)
+    {solo los mensajes que pasan la revisión};
+\end{tikzpicture}

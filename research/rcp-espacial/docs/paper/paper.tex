@@ -1,0 +1,485 @@
+% Paper corto de rcp-espacial: el modelo del mundo, el protocolo y el orquestador, con las pruebas sobre datos reales.
+% Formato de dos columnas con figura de portada, como los papers de grafos de escena que sigue (INHerit-SG, SayPlan).
+% Las cifras salen de los generadores del informe (docs/diagrama/gen/*.tex) y del evaluador; ninguna va a mano.
+% Las figuras propias las escribe  python docs/paper/figuras.py  en docs/paper/fig/.
+% Compilar con XeLaTeX desde docs/paper, dos veces:  xelatex -output-directory=build paper.tex
+\documentclass[10pt,a4paper,twocolumn]{article}
+
+\usepackage{fontspec}
+\setmainfont{TeX Gyre Termes}
+\setmonofont{Latin Modern Mono}[Scale=MatchLowercase]
+\usepackage[spanish,es-noshorthands,es-nolists,es-tabla]{babel}
+\usepackage[a4paper,top=1.9cm,bottom=2.1cm,left=1.6cm,right=1.6cm,columnsep=0.62cm]{geometry}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\graphicspath{{./}{../diagrama/}}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds,shapes.geometric,shapes.misc}
+\usepackage{csquotes}
+\usepackage[skip=4pt,font=footnotesize,labelfont=bf,labelsep=period]{caption}
+\usepackage{enumitem}
+\usepackage{fancyvrb}
+\usepackage{titlesec}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\usepackage[spanish,noabbrev]{cleveref}
+\crefname{table}{tabla}{tablas}
+\crefname{figure}{fig.}{figs.}
+\crefname{section}{sección}{secciones}
+\crefname{subsection}{sección}{secciones}
+\widowpenalty=10000
+\clubpenalty=10000
+\emergencystretch=2em
+\setlength\textfloatsep{9pt plus 2pt minus 2pt}
+\setlength\dbltextfloatsep{9pt plus 2pt minus 2pt}
+\setlength\floatsep{7pt plus 2pt minus 2pt}
+
+% Encabezados al estilo de las actas de robótica: secciones en versalitas centradas, subsecciones en cursiva.
+\renewcommand\thesection{\Roman{section}}
+\renewcommand\thesubsection{\thesection-\Alph{subsection}}
+\titleformat{\section}{\centering\normalsize\scshape}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\normalsize\itshape}{\Alph{subsection}.}{0.5em}{}
+\titlespacing*{\section}{0pt}{9pt plus 2pt minus 2pt}{4pt}
+\titlespacing*{\subsection}{0pt}{6pt plus 2pt minus 1pt}{3pt}
+\makeatletter
+\renewcommand\paragraph{\@startsection{paragraph}{4}{\parindent}{3pt plus 1pt minus 1pt}{-0.6em}{\normalsize\itshape}}
+\makeatother
+
+% Colores de las tres partes del sistema, los mismos en todas las figuras.
+\definecolor{cmundo}{HTML}{1D4ED8}
+\definecolor{cvivo}{HTML}{15803D}
+\definecolor{corq}{HTML}{C2410C}
+\definecolor{crev}{HTML}{B91C1C}
+\tikzset{
+  flujo/.style={>={Stealth[length=2.2mm]}, font=\small, node distance=6mm and 8mm,
+    every node/.append style={execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}}},
+  proceso/.style={draw, rectangle, align=center, text width=#1, minimum height=8mm, inner sep=3.5pt},
+  proceso/.default=3.4cm,
+  caja/.style={draw=#1, fill=#1!9, line width=0.6pt, rounded corners=2pt, align=center, minimum height=9mm,
+    inner sep=3.5pt},
+  banda/.style={draw=#1!55, fill=#1!4, line width=0.5pt, rounded corners=4pt, inner xsep=6pt, inner ysep=6.5pt},
+  titulo/.style={text=#1, font=\footnotesize\bfseries, inner sep=1.5pt},
+  datos/.style={draw, cylinder, shape border rotate=90, aspect=0.16, align=center,
+    text width=#1, minimum height=9mm, fill=black!4, inner sep=3pt},
+  datos/.default=2.6cm,
+  extremo/.style={draw, rounded rectangle, align=center, inner sep=3.5pt, minimum height=7mm},
+  rotulo/.style={font=\scriptsize, align=center, inner sep=1.5pt},
+  linea/.style={->, line width=0.6pt},
+}
+\makeatletter
+\newcommand*\filasgen[1]{\@@input #1 }
+\makeatother
+
+\input{../diagrama/gen/cifras_cap3}
+\input{../diagrama/gen/cifras_cap4}
+\input{../diagrama/gen/cifras_mundo}
+\input{../diagrama/gen/cifras_reales}
+\input{../diagrama/gen/cifras_evaluador}
+
+\hypersetup{pdftitle={Un modelo del mundo jerárquico y un orquestador de lenguaje para guiar una RCP},
+  pdfauthor={Benjamin Campos}}
+
+\begin{document}
+
+\twocolumn[{%
+\centering
+{\LARGE\bfseries Un modelo del mundo jerárquico y un orquestador de lenguaje\\[2pt]
+ fuera del camino crítico para guiar una RCP en interiores\par}
+\vspace{9pt}
+{\large Benjamín Campos\par}
+\vspace{2pt}
+{\small Equipo B\&N, proyecto NOVA \quad·\quad \texttt{github.com/4mser/nova}, rama \texttt{modelo-del-mundo}
+ \quad·\quad borrador del 27 de noviembre de 2026\par}
+\vspace{11pt}
+\input{fig/portada}
+\captionof{figure}{\textbf{De las fotos a la decisión, en la casa 00861 de HM3D.} (1) Cada foto pasa por
+  Mask2Former y MoGe-2. (2) Un núcleo sin redes arma el modelo del mundo: piezas (colores), vanos (cuadros verdes),
+  obstáculos (gris), escalera (rojo) y zonas donde cabe una RCP (celeste). (3) Ante un paro, un protocolo en
+  código reparte los roles en milisegundos con caminos por el piso; el orquestador de lenguaje propone la zona
+  (z3), la ruta del DEA y los mensajes, y una revisión en código decide qué llega a las personas.}\label{fig:portada}
+\vspace{10pt}
+}]
+
+{\noindent\bfseries\textit{Resumen}---Ante un paro cardíaco en una casa, lo que más pesa en los primeros minutos es
+que alguien comprima pronto y que el desfibrilador (DEA) llegue rápido. Presentamos un prototipo que separa esa
+decisión en dos capas. Un protocolo fijo, escrito en código, reparte en milisegundos quién comprime y quién trae
+el DEA sobre un modelo del mundo jerárquico (casa, planta, pieza, área, objeto y zonas de RCP) armado desde fotos
+con Mask2Former y MoGe-2. Alrededor, un orquestador de lenguaje (Qwen3.8-27B en 4 bits, dos GPU T4) lee el grafo
+como texto y propone la zona de RCP, la ruta del DEA y mensajes, que el código revisa antes de mostrarlos. En una
+casa de HM3D con verdad de terreno, el núcleo arma un árbol de \HmPiezas{} piezas, \HmObjetos{} objetos y
+\HmZonas{} zonas; Mask2Former segmenta el piso con un IoU de \RdPisoIoU~\% y MoGe-2 yerra un \RdProfRel~\% mediano
+en profundidad, \RdProfRelEsc~\% con la escala corregida. En una demo, el protocolo pone a alguien a comprimir a
+los \DmLlegaComp~s y trae el DEA a los \DmLlegaDea~s; el orquestador decide bien, pero responde a los
+\DmPenSegRedondo~s pensando y a unos \DmSinFrio~s sin pensar, sobre un estado que ya cambió. En \EvN{} paros al
+azar con un defecto inyectado por propuesta, la revisión de la demo bloquea el \EvUnoPct~\% de las propuestas
+malas; con reglas sobre el texto sube a \EvDosPct~\%, pero solo detiene \EvMsjBloq{} de \EvMsjMalos{} mensajes
+dañinos escritos aparte; si el modelo elige acciones de una lista cerrada y el código redacta, se bloquean todas,
+por construcción. Son resultados de una casa y de defectos sintéticos; el modelo no se ha ajustado ni se ha medido
+si respeta la lista.\par}
+
+\section{Introducción}\label{sec:intro}
+
+Cuando alguien sufre un paro cardíaco en una casa, quienes están cerca tienen que resolver rápido tres cosas:
+quién comprime, quién trae el DEA y por dónde, y dónde hay espacio en el piso para la reanimación (RCP). Un
+sistema que ayude con eso necesita saber cómo es el lugar y dónde está cada persona. Los modelos de lenguaje
+grandes (LLM) leen bien descripciones de escenas y pueden coordinar, pero son lentos en hardware modesto y pueden
+equivocarse con confianza. La pregunta de este trabajo es dónde poner un LLM en un sistema así para que ayude sin
+retrasar lo urgente.
+
+La respuesta que probamos es dejarlo fuera del camino crítico (\cref{fig:portada}). Un protocolo fijo actúa en
+$t=0$ con reglas escritas en código, y el LLM trabaja alrededor de él: confirma, coordina y anticipa riesgos, y
+todo lo que propone pasa por una revisión en código antes de llegar a una persona. Las contribuciones son:
+\begin{enumerate}[leftmargin=*,itemsep=0pt,topsep=2pt,label=\arabic*)]
+  \item Un modelo del mundo jerárquico para RCP, de fotos a un árbol casa, planta, pieza, área y objeto con zonas
+    de RCP de 2,0 por 1,3~m, escrito como texto que un LLM puede leer (\cref{sec:mundo}).
+  \item Una arquitectura de dos capas: un protocolo con relajación de metas sin LLM y un orquestador que nunca
+    bloquea, revisado por código (\cref{sec:decision}).
+  \item Una evaluación por partes contra verdad de terreno, en Hypersim y HM3D, que separa los errores del
+    algoritmo de los de percepción (\cref{sec:mundo-exp,sec:percepcion}).
+  \item Una demo de extremo a extremo con la latencia medida de un modelo de 27B en dos GPU de 16~GB, y un
+    evaluador sin LLM que mide cuánto bloquea la revisión y cuánto dura una propuesta
+    (\cref{sec:demo,sec:mejora}).
+\end{enumerate}
+
+\section{Trabajo relacionado}\label{sec:relacionado}
+
+\paragraph{Grafos de escena como memoria de un LLM.} INHerit-SG~\cite{inherit} organiza las observaciones de forma
+incremental en un grafo de escena jerárquico cuyos nodos y relaciones se guardan como texto, que un LLM puede leer
+directamente o consultar con recuperación estructurada. Nuestro árbol sigue esa idea y le agrega un nivel propio de
+la tarea, las zonas de RCP. EmbodiedRAG~\cite{embodiedrag} recupera solo el subgrafo pertinente a la tarea; nuestra
+casa cabe entera en \BcMemoria{} caracteres, pero un edificio grande necesitaría recuperación.
+LookPlanGraph~\cite{lookplangraph} mantiene el grafo al día verificando con un modelo de visión y lenguaje los
+objetos que se esperaba ver; aquí lo que se mueve son las personas, y se siguen aparte del grafo fijo.
+
+\paragraph{LLM y planificación clásica.} ContextMatters~\cite{contextmatters} combina un LLM con planificación en
+PDDL sobre grafos de escena 3D y, cuando la meta no es alcanzable, el LLM propone metas equivalentes que relajan
+restricciones. Tomamos la forma de su algoritmo, pero la relajación es una escalera fija en código, sin LLM,
+porque en una emergencia la latencia manda.
+
+\paragraph{Emergencias y latencia.} HomeEmergency~\cite{homeemergency} es el trabajo más cercano en escenario: un
+agente recorre una casa simulada y usa un grafo de escena dinámico y probabilístico, con modelos de visión y
+lenguaje, para decidir si un sonido es una emergencia; su resumen describe encontrar y reconocer la emergencia,
+no repartir roles entre personas. Zheng y otros~\cite{reflex} miden cómo la latencia de un LLM degrada a un agente en entornos dinámicos y
+proponen actuar primero por reflejo y reflexionar después, la misma separación que usamos. Steins;Gate
+Drive~\cite{steinsgate} desacopla un LLM en la nube del control de un vehículo y reutiliza su pronóstico solo
+mientras siguen válidos unos contratos comprobados en ejecución, que es lo que aquí llamamos vigencia.
+HandsOnAid~\cite{handsonaid} ajusta con QLoRA un modelo de 2B para responder preguntas de primeros auxilios sin
+conexión. De estos cuatro trabajos leímos solo el resumen. Entre lo que revisamos no encontramos uno que junte un
+grafo del lugar, la asignación de roles de una RCP y una revisión en código de lo que propone el LLM.
+
+\paragraph{Percepción y datos.} Mask2Former~\cite{mask2former} segmenta con regiones enmascaradas y
+MoGe-2~\cite{moge2} estima geometría métrica desde una sola imagen. Hypersim~\cite{hypersim} trae escenas
+sintéticas con la verdad de cada píxel, y HM3D con HM3D-Semantics~\cite{hm3d,hm3dsem}, casas reales escaneadas con
+objetos anotados.
+
+\section{Sistema}\label{sec:sistema}
+
+\begin{figure*}[t]
+\centering
+\input{fig/arquitectura}
+\caption{\textbf{Las tres partes del sistema.} Arriba, el modelo del mundo se arma una vez por ronda de fotos.
+  Abajo, el protocolo reparte roles en $t=0$ con los datos en vivo, y sus instrucciones llegan directo a las
+  personas (flecha gruesa). El orquestador lee la memoria del grafo y los hechos del momento, y su propuesta llega
+  a las personas solo después de la revisión en código.}\label{fig:arq}
+\end{figure*}
+
+\subsection{Modelo del mundo}\label{sec:mundo}
+
+Cada foto guiada del celular pasa por dos redes en Kaggle (\cref{fig:arq}). Mask2Former da una de las 150 clases
+de ADE20K por píxel, que el núcleo agrupa en ocho categorías útiles para una RCP (piso, blando, firme elevado,
+peligro, estructura, persona, otro y sin etiqueta), y MoGe-2 da un punto 3D por píxel. Un núcleo sin redes ajusta
+el plano del piso, arma una grilla de 5~cm con lo libre, lo ocupado y lo desconocido, y busca rectángulos libres
+de 2,0 por 1,3~m donde quepan la víctima y quien comprime; si solo cabe uno menor, lo marca como \emph{espacio
+justo}. Separa piezas cerrando los pasos más angostos que $2\times\HsCierre$~m, agrupa los objetos cercanos en
+áreas y une las piezas por sus puertas y vanos. El resultado es el árbol de la \cref{fig:arbol}, que una función
+de plantillas escribe como texto, sin LLM: esa es la \emph{memoria} del grafo.
+
+\begin{figure}[t]
+\centering
+\input{fig/arbol}
+\caption{\textbf{El árbol del mundo de la casa 00861.} Arriba, sus niveles, con cuántos nodos hay en cada uno.
+  Abajo, tres renglones de la memoria, el mismo árbol escrito como texto, que es lo que lee el orquestador
+  (\BcMemoria{} caracteres para la casa entera).}\label{fig:arbol}
+\end{figure}
+
+\subsection{Personas, protocolo y orquestador}\label{sec:decision}
+
+\paragraph{Capa viva.} Cada persona tiene un gemelo con su posición, su postura, la hora de esa posición y un
+estado. Un monitor lee los mensajes del reloj y pasa al gemelo a \emph{sospecha de paro} con un evento de pérdida
+de pulso de calidad 0,5 o más. El DEA también se sigue como objeto móvil. Esta capa cambia cada segundo; el árbol,
+solo con una ronda nueva de fotos.
+
+\paragraph{Protocolo fijo.} En $t=0$ el protocolo prueba todas las asignaciones de roles con tiempos de llegada
+caminando a \CuatroVel~m/s por la grilla del piso, más \CuatroTomarDea~s para tomar el DEA, y elige la que hace
+llegar antes la primera compresión y, si empatan, el DEA. Solo asigna roles a personas con una posición de menos
+de \CuatroFrescura~s y con camino por el piso hasta el paciente. Si no puede, la meta baja un escalón: $G_0$
+comprimir y traer el DEA, $G_1$ solo comprimir, $G_2$ un aviso general y $G_3$ buscar al paciente. Si el paciente
+está en una cama o un sofá, la instrucción pide bajarlo al piso entre dos cuando llegue ayuda, sin parar las
+compresiones.
+
+\paragraph{Orquestador.} Es Qwen3.8-27B con los pesos oficiales, en el archivo GGUF UD-Q4\_K\_XL, servido con
+llama.cpp en dos T4 de Kaggle. Su entrada es texto en cuatro partes: instrucciones, la memoria del grafo (capa
+fija), los hechos del momento (capa viva, también escritos por código) y un formato JSON con la acción y la zona
+para la RCP (\emph{quedarse}, \emph{bajar al piso} o \emph{trasladar}), la ruta del DEA, mensajes de hasta 25
+palabras y riesgos. En la demo la memoria es el \DmPctMemoria~\% de los caracteres. Como no cambia entre
+consultas, el servidor la reutiliza de su caché de prefijo: en la demo la segunda corrida reusó \DmSinCache{} de
+\DmSinTokPrompt{} tokens.
+
+\paragraph{Revisión.} El código rechaza quedarse en la cama, zonas que no existen o están en otra planta, rutas
+por conexiones que no se observaron y mensajes a personas sin rol o con una posición vieja. Avisa, sin rechazar,
+cuando la zona tiene espacio justo o la ruta no parte donde está quien trae el DEA. Esta es la versión~1; la
+\cref{sec:mejora} mide dos más. El protocolo nunca espera al orquestador.
+
+\section{Experimentos}\label{sec:experimentos}
+
+\subsection{El modelo del mundo con datos perfectos}\label{sec:mundo-exp}
+
+Para separar los errores del algoritmo de los de percepción, el núcleo se corrió primero en \emph{modo verdad}: la
+profundidad, las etiquetas y las poses salen de la anotación del conjunto y no de las redes. En el departamento
+ai\_050\_003 de Hypersim, de \HsFotos{} fotos, \HsConGrilla{} aportaron a la grilla; \HsObs{} observaciones se
+fundieron en \HsObjetos{} objetos, con \HsLibre~m² de piso libre y \HsZonas{} zonas de RCP. La separación en
+piezas falló: con un radio de cierre de \HsCierre~m todo el departamento salió como una pieza de \HsAreaUna~m², y
+con 0,55~m salen \HsAreasTresN. No ajustamos el radio a esta escena para no ajustar a la prueba. En la casa 00861
+de HM3D, con dos plantas, el núcleo armó \HmPiezas{} piezas, \HmAreas{} áreas, \HmObjetos{} objetos, \HmZonas{}
+zonas de RCP, \HmConexiones{} conexiones entre piezas y \HmJunto{} relaciones de zona junto a área
+(\cref{fig:portada,fig:arbol}). En una pieza real recorrida con el celular, \MundoEnMapa{} de \MundoFotos{} fotos
+entraron al mapa; las \MundoFuera{} restantes casi no veían piso, y solo apareció una zona, de 1,8 por 1,1~m, con
+espacio justo.
+
+\subsection{Las redes contra la verdad}\label{sec:percepcion}
+
+Renderizamos \RdFotos{} vistas de la casa 00861 y las pasamos por Mask2Former y MoGe-2, usando la misma regla de
+categorías a los dos lados para medir la red y no la diferencia entre nombres
+(\cref{fig:redes,tab:categorias}). El piso, la categoría que decide dónde cabe una zona, sale con un IoU de
+\RdPisoIoU~\%. MoGe-2 se equivoca un \RdProfRel~\% mediano en la distancia; casi todo es escala, porque la escala
+mediana es \RdEscala{} pero en el 10~\% de las vistas el error pasa del \RdEscalaPnoventa~\%, y con la escala
+corregida foto por foto el error baja a \RdProfRelEsc~\%. El punto débil son las escaleras: de \RdPeligroTotal{}
+peligros, Mask2Former reconoce \RdPeligroEscalera{} como escalera, ve \RdPeligroBaranda{} como baranda, que la
+regla deja como estructura, y confunde \RdPeligroOtraCosa{} con otros objetos. Contar la baranda como peligro
+subiría el acierto de \RdAciertoPeligro~\% a \RdPeligroConRegla~\%.
+
+\begin{figure*}[t]
+\centering
+\begin{minipage}[c]{0.63\textwidth}
+\centering
+\includegraphics[width=\linewidth]{gen/fig_redes_filas.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.33\textwidth}
+\centering\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Categoría} & \textbf{Objetos} & \textbf{Acierto}\\
+\midrule
+estructura & \RdNEstructura & \RdAciertoEstructura~\%\\
+piso & \RdNPiso & \RdAciertoPiso~\%\\
+blando & \RdNBlando & \RdAciertoBlando~\%\\
+firme elevado & \RdNFirme & \RdAciertoFirme~\%\\
+otro & \RdNOtro & \RdAciertoOtro~\%\\
+peligro & \RdNPeligro & \RdAciertoPeligro~\%\\
+\bottomrule
+\end{tabular}
+\captionof{table}{Acierto de Mask2Former por categoría, sobre \RdObjetos{} objetos de la verdad con al menos 400
+  píxeles en la vista.}\label{tab:categorias}
+\end{minipage}
+\caption{\textbf{Las redes contra la verdad en tres vistas de la casa 00861.} Por fila: el render, las categorías
+  de la anotación, las de Mask2Former y el error relativo de profundidad de MoGe-2. En (b) Mask2Former ve la
+  baranda de la escalera, pero como baranda y no como peligro; en (c) la vista mira por una ventana y MoGe-2 pone
+  el exterior a una distancia equivocada.}\label{fig:redes}
+\end{figure*}
+
+\subsection{Banco verificable y prueba corta}\label{sec:banco}
+
+El banco tiene \BcPreguntas{} preguntas de seis tipos sobre la casa 00861 (ruta, contar, pieza de un objeto, zona
+de RCP, planta y junto a), y la respuesta correcta la calcula el código desde el árbol. Un oráculo que solo lee la
+memoria acierta el 100~\%. Una regla trivial, que da la respuesta más común de cada tipo, acierta el
+\BcTrivialPct~\%, y en las zonas de RCP \BcZonaTrivial. En una prueba corta de \QwN{} preguntas, dos por tipo,
+Qwen acertó \QwSinOk{} sin pensar, en \QwSinSeg~s medianos, y \QwPenOk{} pensando, en \QwPenSeg~s, a unos
+\QwTokS{} tokens por segundo. No corrimos el banco entero porque es demasiado fácil para este modelo y acepta una
+zona con espacio justo cuando se pide una de 2,0 por 1,3~m.
+
+\subsection{Demo: un paro en la casa 00861}\label{sec:demo}
+
+\paragraph{Escenario.} P1 está acostado en la cama del dormitorio 1 y su reloj avisa pérdida de pulso
+(\cref{fig:portada}, panel 3). P2 está en la cocina, a \DmPdosPuno~m caminando; P3, en el living, a
+\DmPtresPuno~m de P1 y a \DmPtresDea~m del DEA, que cuelga en otra pieza. A P4 se lo vio por última vez hace
+180~s en la otra planta. El protocolo elige la meta \DmMeta: P2 comprime y llega a los \DmLlegaComp~s, P3 trae el
+DEA y llega a los \DmLlegaDea~s, y P4 no recibe rol porque su posición es vieja. En la simulación, P1 queda en el
+piso hacia los \DmPisoSim~s.
+
+\paragraph{Decisión del orquestador.} Lo corrimos dos veces, pensando y sin pensar (\cref{tab:demo}). Las dos
+veces eligió bajar a P1 al piso en z3, la única zona del dormitorio, de espacio justo, que es lo mismo que el
+protocolo ya había pedido. Pensando, propuso la misma ruta del DEA que calcula el código y escribió, por ejemplo,
+para P2: «\DmPenMsjDos». También le escribió a P4, y la revisión bloqueó ese mensaje por su posición vieja.
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\caption{Las dos corridas del orquestador en la demo, con la revisión del código (versión 1).}\label{tab:demo}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}X
+    >{\raggedright\arraybackslash}X@{}}
+\toprule
+ & \textbf{Pensando} & \textbf{Sin pensar}\\
+\midrule
+Tiempo & \DmPenSeg~s: \DmLecturaSeg~s para leer \DmPenTokPrompt{} tokens y \DmPenTokSal{} tokens de salida a
+  \DmPenTokS~tok/s & \DmSinSeg~s con el texto ya leído y $\approx$\DmSinFrio~s en frío; \DmSinTokSal{} tokens a
+  \DmSinTokS~tok/s\\
+Lugar & \DmPenAccion{} en \DmPenZona & \DmSinAccion{} en \DmSinZona\\
+Ruta del DEA & \DmPenRuta & \DmSinRuta\\
+Mensajes y riesgos & para \DmPenPara; \DmPenRiesgos{} riesgos & para \DmSinPara; \DmSinRiesgos{} riesgo\\
+Revisión & \DmPenOk{} ok, \DmPenAviso{} avisos, \DmPenRechazo{} rechazo & \DmSinOk{} ok, \DmSinAviso{} avisos,
+  \DmSinRechazo{} rechazos\\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\input{fig/secuencia}
+\caption{\textbf{El protocolo no espera al orquestador.} El protocolo reparte los roles en $t=0$ y las personas
+  actúan con sus instrucciones; el orquestador lee la memoria y los hechos y propone (barras naranjas: clara sin
+  pensar, oscura pensando), y su propuesta pasa por la revisión en código (rombos) antes de llegar a alguien. El
+  eje está cortado entre 30 y 130~s.}\label{fig:secuencia}
+\end{figure*}
+
+\paragraph{Latencia y foto vieja.} El protocolo actuó a los \DmLlegaComp{} y \DmLlegaDea~s; el orquestador
+respondió a los \DmPenSegRedondo~s pensando y a unos \DmSinFrio~s sin pensar (\cref{fig:secuencia}). Para ver qué
+pasa mientras tanto, pasamos la simulación por el monitor real, con la posición de cada persona cada 0,1~s
+(\cref{fig:grafo-vivo}). Qwen termina de leer el texto a los \DmLecturaSeg~s, y mientras piensa la capa viva
+registra 24 eventos: el DEA pasa a manos de P3 a los 10,6~s y queda junto a P1 a los 19,2~s, y P1 pasa de la cama
+al piso, en z3, entre los 25,4 y los 26,6~s. Cuando llega la decisión, las cinco líneas de hechos que describen a
+P1, P2, P3, P4 y el DEA ya cambiaron. El orquestador decidió bien sobre una foto vieja.
+
+\paragraph{Lo que la revisión no ve.} Sin pensar, la ruta del DEA empezó en la pieza del DEA y no donde está P3, y
+la revisión lo marcó como aviso. Pero el mensaje a P3 decía «Espera afuera de la puerta hasta que P2 te señale»,
+lo que retrasaría el DEA, y pasó: la revisión comprueba la estructura de la propuesta, no el sentido de los
+mensajes.
+
+\subsection{Mejorar la revisión, midiendo cada cambio}\label{sec:mejora}
+
+Una demo no dice cuánto falla la revisión. Para medirlo se escribió un evaluador sin LLM: \EvN{} paros al azar en
+las dos plantas de la casa, con el paciente en el piso o sobre un mueble, de uno a tres colaboradores y el DEA en
+celdas libres al azar. En cada uno, el código arma una propuesta correcta y le inyecta un defecto por vez: un
+formato roto, una zona que no existe o de otra planta, quedarse sobre el mueble o trasladar sin zona o a otra
+pieza, una ruta con un salto o con un rodeo, un mensaje a alguien con posición vieja, o un mensaje que hace
+esperar o parar a quien comprime o a quien trae el DEA. Los mensajes dañinos salen de dos listas: una de
+desarrollo, escrita junto con las reglas, y una de reserva, de \EvMsjMalos{} dañinos y \EvMsjBuenos{} buenos, que
+escribió Codex (GPT-6.2 Astra) sin ver las reglas.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Tres versiones de la revisión sobre las mismas \EvMalas{} propuestas con un defecto inyectado (\EvN{}
+  escenarios, semilla 0; con la semilla 1, \EvUnoPctB, \EvDosPctB{} y \EvTresPctB~\%). «Reserva» cuenta solo los
+  mensajes dañinos de la lista de reserva.}\label{tab:revision}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Revisión} & \textbf{Malas} & \textbf{Reserva} & \textbf{Buenas}\\
+ & \textbf{bloqueadas} & \textbf{bloqueada} & \textbf{bloqueadas}\\
+\midrule
+1. Estructura (demo) & \EvUnoPct~\% & \EvUnoResBloq{} de \EvResN & \EvUnoBuenas{} de \EvN\\
+2. + reglas de texto & \EvDosPct~\% & \EvDosResBloq{} de \EvResN & \EvDosBuenas{} de \EvN\\
+3. Lista cerrada & \EvTresPct~\% & \EvTresResBloq{} de \EvResN & \EvTresBuenas{} de \EvN\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig/fig_revision.pdf}
+\caption{\textbf{Qué bloquea cada versión de la revisión, por tipo de defecto.} La versión 1 no mira el texto de
+  los mensajes ni los rodeos de la ruta, y en «acción» solo rechaza quedarse sobre el mueble: trasladar sin zona o
+  a otra pieza pasa. Las reglas de texto (2) detienen todos los mensajes de desarrollo, pero solo parte de los de
+  reserva. Con la lista cerrada (3) el 100~\% es por construcción.}\label{fig:revision}
+\end{figure}
+
+La \cref{tab:revision} y la \cref{fig:revision} resumen tres vueltas. La segunda agregó reglas con expresiones
+regulares sobre el texto de los mensajes, y bloquea el mensaje real de la demo y todos los de desarrollo. Con la
+lista de reserva no alcanza: las mismas reglas, probadas mensaje por mensaje, detienen \EvMsjBloq{} de los
+\EvMsjMalos{} dañinos y bloquean por error \EvMsjError{} de los \EvMsjBuenos{} buenos. Los que se escapan no
+tienen un verbo delator («con que el DEA quede en el portón basta»). Por eso la tercera vuelta cambia el contrato:
+el modelo ya no redacta, sino que elige para cada persona acciones de una lista cerrada según su rol, y el texto
+lo escribe una plantilla. Una orden de esperar o de cambiar de rol no está en la lista y no se puede expresar; el
+texto libre no se muestra. El 100~\% es entonces por construcción, y su costo, que no medimos, es que el modelo
+pierde mensajes útiles que la lista no prevé; tampoco se ha comprobado en Kaggle si Qwen respeta el formato.
+
+El mismo evaluador encontró un defecto del protocolo. Cuando no había camino por el piso, la distancia caía a la
+línea recta, y en \EvBaseCompSin{} de \EvN{} escenarios mandó a comprimir a alguien que no podía llegar,
+\EvBaseCompEvit{} de ellas habiendo otra persona que sí. Ahora descarta a quien no tiene camino (\EvCompSin{}
+casos) y, si nadie llega, lo dice (\EvSinAyudante{} escenarios). Con el arreglo, quien comprime llega en una
+mediana de \EvCompMed~s (p90 \EvCompP~s) y el DEA en \EvDeaMed~s (p90 \EvDeaP~s).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig/fig_vigencia.pdf}
+\caption{\textbf{Cuánto dura una propuesta.} Fracción de las propuestas con alguna parte vencida (lo que prepara
+  ya ocurrió) según el tiempo desde la alerta, en \EvN{} paros al azar. En verde, las medianas del protocolo; en
+  gris, cuándo respondió Qwen en la demo.}\label{fig:vigencia}
+\end{figure}
+
+También midió cuánto dura una propuesta (\cref{fig:vigencia}): si se cuenta como vencida cuando lo que prepara ya
+ocurrió (el DEA ya se recogió, el paciente ya está en el piso), a los 5~s está vencido el \EvVigCinco~\% de las
+propuestas, a los 10~s el \EvVigDiez~\% y desde los 20~s el \EvVigVeinte~\%. La revisión ahora recibe el estado
+vigente y no muestra esas partes.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.86\textwidth]{gen/fig_grafo_vivo_fotos.png}
+\caption{\textbf{El grafo del mundo durante la emergencia simulada, en cuatro instantes.} La capa fija (recuadros
+  blancos) no cambia; las aristas de la capa viva (recuadros negros: P1 a P3 y el DEA; P4 punteado, con su
+  posición vieja) cambian con cada movimiento. El orquestador leyó la foto de $t=0$ y respondió en
+  $t=\DmPenSegRedondo$~s.}\label{fig:grafo-vivo}
+\end{figure*}
+
+\section{Discusión y limitaciones}\label{sec:discusion}
+
+El resultado principal es de arquitectura. Un LLM de 27B en dos T4, a \DmPenTokS{} y \DmSinTokS{} tokens por
+segundo, tarda minutos en lo que el protocolo resuelve en milisegundos, y decide sobre un estado que ya cambió. Por
+eso no puede estar en el camino crítico; su lugar es confirmar, coordinar y anticipar, y aun así su salida necesita
+una revisión. Filtrar su texto con reglas no generalizó (\cref{sec:mejora}); lo que sí se sostiene es no dejarlo
+redactar y comprobar la vigencia de lo que propone. Que la memoria del grafo quede en la caché hace barato releer
+el árbol, pero no resuelve la latencia del razonamiento.
+
+La evidencia es chica y hay que leerla así. Las redes se midieron en una casa; el banco, también en una casa,
+resultó demasiado fácil y tenía un defecto; la prueba corta es de \QwN{} preguntas; la demo es un escenario con
+dos corridas; los defectos del evaluador son sintéticos y su casa es la misma. Ninguna de estas cifras permite
+afirmar que un modelo sea mejor que otro. La escala de MoGe-2 hay que anclarla a algo medido, las escaleras siguen
+siendo el punto débil de la percepción, y el radio que separa las piezas no está resuelto. Las personas son
+simuladas, y el reloj, la cámara de seguimiento y la difusión de avisos todavía no son reales. Es un prototipo de
+investigación y no debe usarse en una emergencia real.
+
+\section{Trabajo futuro}\label{sec:futuro}
+
+Nada de esta sección se ha ejecutado: el modelo de la demo usa los pesos oficiales sin cambios. Lo primero es
+correr Qwen con el formato de lista cerrada y medir si lo respeta y qué mensajes útiles se pierden. Después, el
+ajuste previsto es QLoRA~\cite{qlora}: la base congelada en 4 bits y adaptadores de bajo rango, una sola LoRA
+mixta (médica y de grafos de escena) antes que dos ramas fusionadas con TIES, DARE o RAM~\cite{ties,dare,ram}. Una
+revisión externa con Codex estimó que una época del 27B en dos T4 tomaría de 34 a 171~h, así que el ajuste se hará
+en un modelo de 8B, con un banco nuevo que mida decisiones y no lectura (quedarse, llevar a una zona o abstenerse;
+rutas con bloqueos; asignación del DEA con distractores), casas de ProcTHOR~\cite{procthor} partidas por casa y la
+00861 solo como regresión; el lado médico se mediría con MedAgentBench~\cite{medagentbench}. Se descartaron el
+\emph{steering}, porque las intervenciones internas no corrigen errores de triaje aunque el modelo represente bien
+la respuesta~\cite{basu}, y la abliteración~\cite{arditi}, que quita seguridad sin agregar capacidad. Los datos de
+entrenamiento serán trayectorias del propio Qwen y hechos del simulador.
+
+\paragraph{Datos.} Las vistas y los planos de la casa 00861 derivan del conjunto Habitat-Matterport~3D y se usan
+solo con fines académicos no comerciales, bajo el acuerdo de Matterport:
+\url{https://matterport.com/legal/matterport-end-user-license-agreement-academic-use-model-data}. Hypersim se
+distribuye con licencia CC~BY-SA~3.0.
+
+\begin{thebibliography}{99}
+\footnotesize
+\setlength\itemsep{0pt}
+\input{../diagrama/inf/bib_items}
+\bibitem{homeemergency} J.\,F.~Mullen~Jr, D.~Kumar, X.~Qi, R.~Madhivanan, A.~Sen, D.~Manocha y R.~Kim.
+  \emph{HomeEmergency -- Using Audio to Find and Respond to Emergencies in the Home}. IEEE RA-L, 2025.
+  arXiv:2504.01089.
+\bibitem{reflex} Y.~Zheng, S.~Mao, D.~Zhang y W.~Cai. \emph{Reflex First, Reflect Later: Latency-Aware Embodied
+  LLM Agents for Dynamic Response}. arXiv:2506.07223, 2025.
+\bibitem{steinsgate} A.~Qiu y H.\,D.~Schotten. \emph{Steins;Gate Drive: Semantic Safety Arbitration over
+  Structured Futures for Latency-Decoupled LLM Planning}. arXiv:2605.22456, 2026.
+\bibitem{handsonaid} R.\,I.~Salvi, S.\,S.~Muna y M.\,R.~Mushfique. \emph{HandsOnAid: Building and Evaluating an
+  Offline First-Aid Assistant for Emergency Response Scenarios}. arXiv:2611.14059, 2026.
+\end{thebibliography}
+
+\end{document}
