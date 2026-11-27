@@ -97,3 +97,17 @@ def test_piso_a_comun_con_la_identidad_y_un_giro():
     M[:3, 3] = [0.5, 0, 0]
     assert np.allclose(unir.piso_a_comun([[1.0, 0.0]], R, O, M), [[0.5, 1.0]])
     assert unir.piso_a_comun(np.zeros((0, 2)), R, O, M).shape == (0, 2)
+
+
+def test_el_orden_de_las_fotos_no_cambia_el_resultado():
+    # 11 fotos libres y 5 ocupadas sobre la misma celda. Con saturación paso a paso decidía el orden (libres
+    # primero: -6 y después +10 = +4, ocupado; ocupadas primero: +8 y después -11 = -3, libre). Astra, 26-11.
+    # Con la suma completa y la saturación al final: 11 × (-1) + 5 × 2 = -1, libre en los dos órdenes.
+    a = bloque(0, 0.05, 0, 0.05)
+    libres = [obs(f"l{i}", libre=a) for i in range(11)]
+    ocupadas = [obs(f"o{i}", ocupado=a) for i in range(5)]
+    r1 = unir.fusionar(libres + ocupadas)
+    r2 = unir.fusionar(ocupadas + libres)
+    assert np.array_equal(r1["estado"], r2["estado"])
+    assert np.array_equal(r1["L"], r2["L"])
+    assert estado_en(r1, 0.025, 0.025) == unir.LIBRE

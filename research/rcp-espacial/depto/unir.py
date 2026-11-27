@@ -13,6 +13,8 @@ Reglas (planteadas con Astra el 26-11, antes de ver datos):
   opción (min_puntos_libre = 2, --min-puntos-libre 2) pero no es el valor por defecto: con una ronda desde un
   solo punto deja 0 m² libres. Lo decide Benja.
 - El peligro veta: una sola foto que vea peligro en una celda la deja como peligro.
+- La suma se satura (L_MIN, L_MAX) una sola vez, al final. Saturar después de cada foto hacía depender el estado
+  del orden de captura (Astra, 26-11 noche): en una escena estática el orden no es evidencia.
 """
 import numpy as np
 
@@ -56,12 +58,12 @@ def fusionar(observaciones, celda=CELDA, min_fotos_libre=2, min_puntos_libre=1):
         il = np.setdiff1d(il, io)                         # si una foto dice las dos cosas, vale lo ocupado
         L[il] += L_LIBRE
         L[io] += L_OCUPADO
-        np.clip(L, L_MIN, L_MAX, out=L)
         n_libre[il] += 1
         n_ocupado[io] += 1
         peligro[ip] = True
         puntos_libre.setdefault(o.get("punto"), np.zeros(n, bool))[il] = True
     n_puntos = np.sum(list(puntos_libre.values()), axis=0) if puntos_libre else np.zeros(n, int)
+    np.clip(L, L_MIN, L_MAX, out=L)     # al final: con saturación paso a paso decidía el orden de las fotos
 
     estado = np.full(n, DESCONOCIDO, np.uint8)
     estado[(L < 0) & (n_libre >= min_fotos_libre) & (n_puntos >= min_puntos_libre)] = LIBRE
