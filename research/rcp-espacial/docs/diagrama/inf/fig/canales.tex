@@ -1,0 +1,37 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    node distance=5mm]
+  \node[proceso=3.0cm, densely dashed] (r) at (0,0) {Reloj: pulso y eventos\\\est{DISEÑO}};
+  \node[proceso=3.0cm, densely dashed] (cam) at (4.4,0) {Cámara en vivo: posición y postura\\
+    \est{DISEÑO}};
+  \node[proceso=3.0cm] (cel) at (0,-2.2) {Celular o estación\\\est{EN USO} en NOVA};
+  \node[proceso=5.6cm] (c) at (2.2,-4.6) {Central en el PC: gemelos, monitor y orquestador\\
+    \est{SIMULADO}};
+  \node[proceso=3.4cm, densely dashed] (n) at (-2.6,-7.6) {Notife / SIE: mensaje cifrado en audio por la
+    radio FM, de hasta \CuatroNotifeMax~caracteres\\\est{PLAN}; en la v0, simulado};
+  \node[proceso=3.0cm, densely dashed] (t) at (2.2,-7.6) {Voz e instrucciones con rol: pantalla o
+    parlante de la sala\\\est{DISEÑO}};
+  \node[proceso=3.0cm, densely dashed] (nv) at (6.6,-7.6) {NOVA: evento \texttt{sospecha\_paro} por UDP
+    50050\\\est{DISEÑO}};
+  \node[extremo, densely dashed, text width=3.4cm] (todos) at (-2.6,-10.7) {Los celulares de todos los
+    colaboradores al alcance de la radio, sin SIM ni internet};
+  \node[rotulo, font=\footnotesize\itshape, anchor=west] at (-4.4,0.9) {Subida: datos de las personas};
+  \node[rotulo, font=\footnotesize\itshape, anchor=west] at (-4.4,-5.68) {Bajada: avisos};
+  \draw[black!40] (-4.4,-5.4) -- (8.4,-5.4);
+  \draw[linea, densely dashed] (r) -- node[rotulo, right, text width=3.2cm, align=left] {BLE: pulso en
+    vivo o Health Connect} (cel);
+  \draw[linea] (cel.south) -- (cel.south |- c.north) node[rotulo, pos=0.5, right, text width=3.4cm,
+    align=left] {red local: UDP 50050 con el contrato de NOVA, o \texttt{adb reverse}};
+  \draw[linea, densely dashed] (cam.south) -- (cam.south |- c.north);
+  \draw[linea, densely dashed] (c.south) -- ++(0,-9mm) -| (n.north);
+  \draw[linea, densely dashed] (c.south) -- (t.north);
+  \draw[linea, densely dashed] (c.south) -- ++(0,-9mm) -| (nv.north);
+  \draw[linea, densely dashed] (n) -- node[rotulo, right, text width=2.6cm, align=left] {un solo sentido,
+    a todos} (todos);
+\end{tikzpicture}
+\caption[Los canales del aviso]{Los canales del aviso. Arriba, la subida: los datos de cada persona llegan
+  a la central. Abajo, la bajada. Notife difunde a todos en un solo sentido: no apunta a una persona, no
+  confirma la entrega y no sube datos, así que las posiciones siguen saliendo del reloj y la cámara.
+  Línea discontinua: sin código todavía.}\label{fig:canales}
+\end{figure}

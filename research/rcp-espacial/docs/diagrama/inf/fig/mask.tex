@@ -1,0 +1,50 @@
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    proceso/.default=5.6cm, datos/.default=4.6cm, node distance=5mm]
+  \node[datos] (g0) {Foto de 768×1024 (RGB)};
+  \node[proceso, below=of g0] (g1) {Reescala a 384×384, sin mantener la proporción, y normaliza los
+    colores};
+  \node[proceso, below=of g1] (g2) {Codificador Swin-L: cuatro etapas con atención en ventanas de
+    12×12; rasgos en cuatro escalas};
+  \node[proceso, below=of g2] (g3) {Decodificador de píxeles: 6 capas de atención deformable
+    multiescala; un vector de 256 por píxel};
+  \node[proceso, below=of g3] (g4) {Decodificador transformer: 100 consultas y 9 capas; cada consulta
+    mira solo dentro de su máscara de la capa anterior};
+  \coordinate[below=9mm of g4] (qq);
+  \node[proceso=2.45cm, minimum height=1.25cm, anchor=north east] (q1) at ($(qq)+(-0.15,0)$)
+    {Clase de cada consulta: una de 150 o «nada»};
+  \node[proceso=2.45cm, minimum height=1.25cm, anchor=north west] (q2) at ($(qq)+(0.15,0)$)
+    {Máscara de cada consulta: $\sigma(e_q\cdot\text{rasgo})$};
+  \node[proceso, below=9mm of q1.south -| g4.south] (g5) {Lleva las máscaras a 384×384 y calcula el
+    puntaje de cada clase en cada píxel (\cref{eq:puntaje})};
+  \node[proceso, below=of g5] (g6) {Lleva los puntajes a 768×1024};
+  \node[proceso, below=of g6] (g7) {Etiqueta $=$ la clase con más puntaje};
+  \node[datos, below=of g7] (g8) {\texttt{etiquetas}: una clase de ADE20K por píxel};
+  \node[proceso, below=14mm of g8] (g9) {\texttt{categoria}: de 150 clases a 8 categorías};
+  % franjas
+  \coordinate (b) at ($(g8.south)!0.5!(g9.north)$);
+  \draw[black!40] ($(b)+(-5.9,0)$) -- ($(b)+(6.4,0)$);
+  \node[rotulo, font=\footnotesize\itshape, anchor=north east, align=right] at ($(g0.west)+(-0.35,0.35)$)
+    {La red\\(Kaggle)};
+  \node[rotulo, font=\footnotesize\itshape, anchor=north east, align=right] at ($(b)+(-3.05,-0.15)$)
+    {En el núcleo\\del PC, sin redes};
+  % flechas
+  \draw[linea] (g0) -- (g1);
+  \draw[linea] (g1) -- (g2);
+  \draw[linea] (g2) -- (g3);
+  \draw[linea] (g3) -- (g4);
+  \draw[linea] (g4.south) -- ++(0,-4.5mm) -| (q1.north);
+  \draw[linea] (g4.south) -- ++(0,-4.5mm) -| (q2.north);
+  \draw (q1.south) -- ++(0,-4.5mm) -| (q2.south);
+  \draw[linea] ($(q1.south)+(0,-4.5mm)$) -| ($(g5.north)$);
+  \draw[linea] (g3.east) -- ++(0.55,0) |- node[rotulo, pos=0.25, right] {rasgos} (q2.east);
+  \draw[linea] (g5) -- (g6);
+  \draw[linea] (g6) -- (g7);
+  \draw[linea] (g7) -- (g8);
+  \draw[linea] (g8) -- (g9);
+\end{tikzpicture}
+\caption[Mask2Former por dentro]{Mask2Former por dentro (paso 13). La red no clasifica píxel por
+  píxel: propone 100 regiones, le da una clase a cada una y después suma. El último paso corre en el
+  núcleo del PC (\texttt{estado\_mundo.py:71}).}\label{fig:mask}
+\end{figure}

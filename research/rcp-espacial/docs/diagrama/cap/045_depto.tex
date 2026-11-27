@@ -1,0 +1,486 @@
+% Capítulo «El modo departamento»: de las fotos de un departamento vacío a un solo mundo (depto/).
+% Cifras: gen/cifras_depto.tex y gen/tab_ronda_pares.tex (gen_algoritmos.py, desde la raíz del repo; leen
+% resultados/depto_ronda_cocina y resultados/depto_hs_050_003 sin correr redes). Figuras: gen_algoritmos.py
+% (fig_depto_*) y gen_capturas.py (cap_*: capturas de las páginas reales, servidas con python visor.py).
+
+\chapter{El modo departamento: de las fotos a un solo mundo}\label{cap:depto}
+
+Hasta el \cref{cap:personas}, el mundo salía de una ronda de fotos desde un punto, unida con el giroscopio del
+celular. Eso alcanza para una pieza, pero no para un departamento: con varias piezas, el giroscopio no sabe
+cuánto caminó la persona entre una foto y otra, y una pieza mal puesta junto a otra deja una zona de RCP
+encima de un mueble. El modo departamento (carpeta \texttt{depto/}) resuelve esa parte. Se fotografía el
+departamento vacío, con todas las fotos antes de procesar nada, y después se calculan las poses de todas las
+fotos juntas, se unen sus grillas con una regla de evidencia y se arma un solo grafo del mundo, con sus objetos,
+sus piezas y las puertas que las conectan.
+
+Este capítulo sigue los algoritmos en el orden en que corren (\cref{fig:depto-fases}) y muestra, para cada
+uno, cómo funciona, qué entrega y cómo se ve en su interfaz. Conviene decir desde ya qué corrió sobre qué
+datos, porque no todo corrió sobre lo mismo:
+
+\begin{itemize}[nosep]
+  \item \textbf{La ronda de la cocina del 26-11}, \RgFotos{} fotos reales desde un punto, pasó por las fases 1
+    a 4: manifiesto, poses con MapAnything, grilla con evidencia y maqueta 3D. \est{EN USO}
+  \item \textbf{Los objetos y las piezas} corrieron sobre el departamento de Hypersim en modo verdad, con la
+    profundidad y las etiquetas correctas (\cref{sec:hypersim}). En la cocina todavía no: el visor lo dice
+    («los objetos y el grafo del mundo llegan en la fase 4»). \est{SIMULADO}
+  \item \textbf{La validación con huincha} (fase 5) tiene código y tests, pero nunca ha corrido con datos: la
+    ronda de la cocina no tiene medidas de huincha. \est{PLAN}
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, node distance=7mm and 4mm]
+  \node[extremo, text width=5.6cm] (fotos) {Fotos del departamento vacío\\página del celular,
+    \texttt{en\_vivo.py -{}-depto}};
+  \node[proceso=3.4cm, below=of fotos] (f1) {\textbf{1. Ingestar}\\\texttt{ingestar.py}};
+  \node[datos=2.9cm, right=8mm of f1] (man) {\texttt{manifiesto.csv}};
+  \node[proceso=3.4cm, below=of f1] (f2) {\textbf{2. Registrar}\\MapAnything en Kaggle (T4)\\+ prueba de la ronda};
+  \node[datos=2.9cm, right=8mm of f2] (pos) {\texttt{poses.json}};
+  \node[proceso=3.4cm, below=of f2] (f3) {\textbf{3. Unir}\\grilla con evidencia\\(log-odds)};
+  \node[datos=2.9cm, right=8mm of f3] (gri) {\texttt{grilla.npz}\\\texttt{planta.png}};
+  \node[proceso=3.4cm, below=of f3] (f4) {\textbf{4. Exportar y armar}\\maqueta 3D, objetos,\\piezas, grafo, árbol};
+  \node[datos=2.9cm, right=8mm of f4, font=\scriptsize] (gra) {\texttt{visor\_nube.bin}\\\texttt{grafo\_depto.json}};
+  \node[proceso=3.4cm, below=of f4] (f5) {\textbf{5. Validar}\\contra la huincha o\\contra la verdad};
+  \node[datos=2.9cm, right=8mm of f5] (val) {\texttt{validacion.json}};
+  \node[proceso=2.7cm, left=16mm of f2, dashed] (kag) {Núcleo de cada foto\\en Kaggle: Mask2Former\\y MoGe-2 (\cref{cap:redes})};
+  \draw[linea] (fotos) -- (f1);
+  \draw[linea] (f1) -- (f2);
+  \draw[linea] (f2) -- (f3);
+  \draw[linea] (f3) -- (f4);
+  \draw[linea] (f4) -- (f5);
+  \draw[linea] (f1) -- (man);
+  \draw[linea] (f2) -- (pos);
+  \draw[linea] (f3) -- (gri);
+  \draw[linea] (f4) -- (gra);
+  \draw[linea] (f5) -- (val);
+  \draw[linea] (kag) -- node[rotulo, above, text width=1.4cm] {profun-\\didad} (f2);
+  \draw[linea] (kag.south) |- node[rotulo, below, pos=0.75] {grilla de cada foto} (f3.west);
+  \node[rotulo, right=2mm of man.east, anchor=west, text width=2.2cm, align=left] {\est{EN USO}\\PC, sin redes};
+  \node[rotulo, right=2mm of pos.east, anchor=west, text width=2.2cm, align=left] {\est{EN USO}\\Kaggle, GPU};
+  \node[rotulo, right=2mm of gri.east, anchor=west, text width=2.2cm, align=left] {\est{EN USO}\\PC, sin redes};
+  \node[rotulo, right=2mm of gra.east, anchor=west, text width=2.2cm, align=left] {\est{EN USO} maqueta\\\est{SIMULADO} grafo};
+  \node[rotulo, right=2mm of val.east, anchor=west, text width=2.2cm, align=left] {\est{PLAN}\\tests, sin datos};
+\end{tikzpicture}
+\caption[Las cinco fases del modo departamento]{Las cinco fases del modo departamento, con lo que deja cada
+  una. Las redes corren en Kaggle; el PC solo hace geometría. A la derecha, en qué estado está cada fase: la
+  maqueta corrió con la cocina real y el grafo (objetos, piezas y árbol), con datos de Hypersim y HM3D en modo
+  verdad.}\label{fig:depto-fases}
+\end{figure}
+
+\section{La captura, pieza por pieza}\label{sec:depto-captura}
+
+El departamento se fotografía vacío y quieto, sin personas ni mascotas, y siempre con el mismo lente. La página
+del celular en modo departamento (\texttt{python en\_vivo.py -{}-depto}) agrega tres campos a la de siempre: la
+pieza, el punto desde donde se saca la foto y una casilla de «foto de puerta» (\cref{fig:depto-captura}). Con
+cada foto guarda además el rumbo y la inclinación del celular, del giroscopio y la gravedad. Esos tres datos
+viajan con la foto hasta el manifiesto, y de ellos depende todo lo que sigue: la pieza da nombre a las regiones
+del piso, el punto separa la ronda de las fotos de traslación, y la marca de puerta dice dónde buscar los vanos.
+
+En cada pieza el protocolo pide tres puntos. Desde el punto A, una ronda de 12 fotos girando 30° sin mover los
+pies, con el celular inclinado 25 a 35° hacia abajo, y una foto 13 que repite la primera para medir el cierre.
+Con el gran angular de 89,9°, girar 30° deja un traslape de 67~\% entre fotos vecinas. Desde B y C, a 0,6 a
+1,0~m de A, tres fotos cada uno, que dan la traslación que la ronda no tiene; al menos una de ellas tiene que
+mostrar la cinta de A, porque la ronda nunca ve el piso bajo los pies. En cada puerta, tres o cuatro fotos desde
+el umbral, desde los dos lados. Y una prueba: un rectángulo de 2,00 por 1,30~m marcado con cinta en el piso,
+con una caja de medidas conocidas adentro.
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[c]{0.62\linewidth}
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, scale=1.45]
+  % la pieza
+  \draw[thick] (-2.6,-2.0) rectangle (2.6,2.2);
+  \fill[black!8] (1.4,1.2) rectangle (2.5,2.1);
+  \node[font=\scriptsize] at (1.95,1.65) {mueble};
+  \fill[white] (-2.68,-0.4) rectangle (-2.52,0.5);
+  \node[font=\scriptsize, rotate=90] at (-2.9,0.05) {puerta};
+  % la ronda desde A
+  \foreach \k in {0,...,11} {
+    \draw[->, black!70] (0,0) -- ({1.1*cos(90-30*\k)},{1.1*sin(90-30*\k)});
+  }
+  \foreach \k in {1,...,12} {
+    \node[font=\scriptsize] at ({1.35*cos(90-30*(\k-1))},{1.35*sin(90-30*(\k-1))}) {\k};
+  }
+  \fill (0,0) circle (2.2pt);
+  \node[font=\scriptsize, fill=white, inner sep=1pt] at (0.32,-0.25) {A};
+  % B y C
+  \fill (0.9,-1.3) circle (2pt) node[right, font=\scriptsize] {B};
+  \fill (-0.95,-1.25) circle (2pt) node[left, font=\scriptsize] {C};
+  \foreach \a in {70,100,130} \draw[->, densely dashed] (0.9,-1.3) -- ++(\a:0.7);
+  \foreach \a in {50,80,110} \draw[->, densely dashed] (-0.95,-1.25) -- ++(\a:0.7);
+  % fotos de puerta
+  \foreach \a/\d in {-15/0.0,0/0.2,15/0.4} \draw[->, dotted, thick] (-2.4,\d-0.1) -- ++(\a:0.8);
+  % rectángulo de prueba
+  \draw[densely dotted] (-2.3,1.0) rectangle (-0.3,2.0);
+  \node[font=\scriptsize, align=center] at (-1.3,1.5) {2,00 × 1,30 m\\(cinta)};
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.30\linewidth}
+\centering
+\includegraphics[width=\linewidth]{gen/cap_celular_depto.png}
+\end{minipage}
+\caption[La captura de una pieza y la página del celular]{Izquierda: la captura de una pieza. Desde A, la ronda
+  de 12 fotos a 30° (flechas llenas); desde B y C, tres fotos de traslación cada uno (discontinuas); desde la
+  puerta, tres fotos que ven las dos piezas (punteadas). Derecha: la página del celular en modo departamento,
+  con los campos de pieza y punto y la casilla de foto de puerta. La captura se hizo en el PC con la cámara de
+  prueba de Chrome, por eso se ve el patrón verde en vez de la pieza.}\label{fig:depto-captura}
+\end{figure}
+
+La única captura real hasta ahora es más simple que el protocolo, porque el protocolo se escribió después de
+verla: la ronda de la cocina del 26-11, \RgFotos{} fotos desde un solo punto, sin B, C ni fotos de puerta
+(\cref{fig:depto-hoja}). Esa ronda es la que se sigue en las fases 2 a 4. Una captura completa del departamento,
+con todos los puntos, está pendiente \est{PLAN}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_ronda_hoja.jpg}
+\caption[Las fotos de la ronda de la cocina]{Las \RgFotos{} fotos de la ronda de la cocina del 26-11, en el orden
+  en que se sacaron: el pasillo, el refrigerador, la cocina, el comedor y la ventana. Entre una y otra el celular
+  giró cerca de 30°, y entre la 11 y la 1, unos 66°.}\label{fig:depto-hoja}
+\end{figure}
+
+\paragraph{Fase 1, ingestar.} \texttt{depto.ingestar} recorre la carpeta de fotos y escribe
+\texttt{manifiesto.csv}: una fila por foto, con su pieza, su punto, si es foto de puerta, su rumbo, su cabeceo y
+su lente. Avisa lo que falta antes de gastar una corrida en Kaggle: fotos sin pieza, piezas sin foto de puerta y
+lentes mezclados. El manifiesto es un texto simple y se puede corregir a mano.
+
+\section{Las poses de todas las fotos juntas}\label{sec:depto-poses}
+
+\paragraph{Fase 2, registrar.} En la ronda del \cref{cap:mundo}, cada foto se ponía en el mapa con el rumbo del
+giroscopio y un supuesto de 30~cm entre el cuerpo y la cámara. El modo departamento las registra entre sí:
+MapAnything~\cite{mapanything} recibe todas las fotos juntas en un kernel privado de Kaggle con una GPU T4 y
+entrega la pose de cada cámara en un marco común. Corre de tres maneras, que cambian lo que el modelo puede usar
+(\cref{fig:depto-registro}): \emph{completo}, con la imagen, los intrínsecos y la profundidad métrica de MoGe-2;
+\emph{calibrado}, con la imagen y los intrínsecos; y \emph{solo imagen}. Después, en el PC, cada modo pasa por la
+prueba de la ronda, que compara sus poses con lo que dijo el giroscopio, y se elige uno.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, node distance=5mm and 4mm]
+  \node[datos=2.7cm] (vis) {\texttt{vista\_XX.npz}\\foto, profundidad de\\MoGe-2, intrínsecos};
+  \node[proceso=2.6cm, right=of vis, yshift=11mm] (m1) {completo\\imagen + K + profundidad};
+  \node[proceso=2.6cm, right=of vis] (m2) {calibrado\\imagen + K};
+  \node[proceso=2.6cm, right=of vis, yshift=-11mm] (m3) {solo imagen};
+  \node[proceso=2.8cm, right=of m2] (pr) {Prueba de la ronda\\contra el giroscopio\\(5 criterios)};
+  \node[decision, right=of pr] (ok) {¿pasa?};
+  \node[datos=2.0cm, right=of ok] (po) {\texttt{poses.json}\\(modo elegido)};
+  \node[rotulo, above=1mm of m1] {MapAnything en Kaggle (T4), \RgKernelSeg~s en total};
+  \draw[linea] (vis) -- (m1.west);
+  \draw[linea] (vis) -- (m2);
+  \draw[linea] (vis) -- (m3.west);
+  \draw[linea] (m1.east) -- (pr);
+  \draw[linea] (m2) -- (pr);
+  \draw[linea] (m3.east) -- (pr);
+  \draw[linea] (pr) -- (ok);
+  \draw[linea] (ok) -- node[rotulo, above] {sí} (po);
+  \draw[linea] (ok.south) -- ++(0,-0.7) node[rotulo, below] {no: COLMAP (no hecho)};
+\end{tikzpicture}
+\caption[El registro con MapAnything y la prueba de la ronda]{El registro. Cada modo de MapAnything usa las
+  mismas entradas y cambia lo que el modelo ignora. Los tres pasan por la prueba de la ronda; el elegido escribe
+  las poses. El respaldo con COLMAP, para cuando ningún modo pasa, no está hecho: en la cocina pasaron los
+  tres.}\label{fig:depto-registro}
+\end{figure}
+
+La corrida tardó \RgKernelSeg~s en el kernel: \RgSegInstalar~s en instalar MapAnything, \RgSegPesos~s en bajar
+los pesos y entre 13 y 24~s por modo; el calibrado, \RgModoSeg~s. La prueba de la ronda tiene cinco criterios. Cuatro
+se fijaron con Astra antes de correr: el giro entre fotos vecinas, el giro del cierre, el rango de altura de las
+cámaras y su altura contra el piso de MoGe-2. El quinto, el cierre por solape, se fijó con la línea base del
+giroscopio en esta misma ronda: el modelo tiene que unir la última foto con la primera al menos tan bien como el
+giroscopio, no contra un número fijado a ciegas. La \cref{tab:depto-ronda} muestra los pares y los criterios del modo elegido, el
+\emph{\RgModo}.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{minipage}[t]{0.38\linewidth}
+\centering
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Par & MapAnything & Celular & Error\\
+\midrule
+\filasgen{gen/tab_ronda_pares.tex}
+\bottomrule
+\end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.58\linewidth}
+\centering
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X r r@{}}
+\toprule
+Criterio & Umbral & Medido\\
+\midrule
+Giro entre vecinas contra el rumbo & $< \RgUmbralGiro$° & \RgGiroMax°\\
+Giro del cierre, foto 11 contra la 1 & $< 5$° & \RgCierreErr°\\
+Rango de altura de las cámaras & $\le 16$~cm & \RgAlturaRango~cm\\
+Altura contra el piso de MoGe-2 (mediana) & $< 5$~cm & \RgAlturaMoge~cm\\
+Cierre por solape: área común & $\ge \RgAreaGiro$~m² & \RgAreaMA~m²\\
+\quad acuerdo libre/ocupado & $\ge \RgAcuerdoGiro$~\% & \RgAcuerdoMA~\%\\
+\quad borde, percentil 90 & $< \RgBordeGiro$~m & \RgBordeMA~m\\
+\midrule
+\textbf{Pasa} & & \textbf{\RgPasa}\\
+Traslación (centros contra el pivote de 30~cm) & $< 0{,}05$~m & \RgCentros~m: inconclusa\\
+\bottomrule
+\end{tabularx}
+\end{minipage}
+\caption[La prueba de la ronda de la cocina]{La prueba de la ronda de la cocina con el modo \RgModo. Izquierda:
+  el giro entre fotos vecinas según MapAnything y según el rumbo del celular, en grados. Derecha: los criterios.
+  Los del cierre por solape son los valores del giroscopio en esta misma ronda (\RgAreaGiro~m², \RgAcuerdoGiro~\%
+  y \RgBordeGiro~m).}\label{tab:depto-ronda}
+\end{table}
+
+El modelo y el celular coinciden en el giro con un error máximo de \RgGiroMax°, y en el cierre, de
+\RgCierreGiro° contra \RgCierreCel°. Donde se nota la diferencia es en el solape: al juntar la foto 11 con la 1,
+el borde de lo que ven las dos queda a \RgBordeMA~m en el percentil 90, contra \RgBordeGiro~m con el giroscopio
+(\cref{fig:depto-poses}). La traslación queda \emph{inconclusa}, y eso no reprueba: la ronda se saca girando
+sobre un punto, y el modelo pone los centros de las cámaras a una mediana de \RgCentros~m del círculo de 30~cm
+que se suponía. Ese radio era un supuesto, no una medida, así que la prueba no puede decir cuál de los dos tiene
+razón. Las fotos desde B y C son las que lo resuelven.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.49\linewidth]{gen/fig_ronda_giroscopio.png}\hfill
+\includegraphics[width=0.49\linewidth]{gen/fig_ronda_planta.png}
+\caption[La ronda de la cocina unida con el giroscopio y con MapAnything]{La misma ronda unida de dos maneras.
+  Izquierda: con el giroscopio, la versión del \cref{cap:mundo} (libre en verde, ocupado en gris, peligro en
+  rojo; las flechas son el rumbo de cada foto desde A). Derecha: con las poses de MapAnything y la regla de
+  evidencia de la \cref{sec:depto-unir} (libre en blanco, ocupado en negro, desconocido en gris claro; en naranjo,
+  la cámara de cada foto).}\label{fig:depto-poses}
+\end{figure}
+
+\section{La grilla con evidencia}\label{sec:depto-unir}
+
+\paragraph{Fase 3, unir.} Cada foto ya trae su grilla del piso, de 5~cm por celda, del núcleo del
+\cref{cap:mundo}. Unir es decidir qué pasa en una celda que dos fotos vieron distinto. La versión del giroscopio
+usaba una regla simple: si alguna foto la vio ocupada, queda ocupada. Eso deja como mueble cualquier celda que una
+sola foto vio mal. El modo departamento suma evidencia, como un mapa de ocupación de robótica, con reglas
+planteadas con Astra el 26-11 antes de ver datos (\cref{fig:depto-logodds}):
+
+\begin{itemize}[nosep]
+  \item Cada foto vota una vez por celda, aunque el núcleo entregue cuatro subpuntos en ella.
+  \item Una vista libre resta 1 y una ocupada suma 2. Una ocupada le gana a una libre, pero tres libres le ganan
+    a una ocupada.
+  \item Una celda queda libre solo si la suma es negativa \emph{y} la vieron libre al menos dos fotos. Positiva,
+    ocupada. Cero, desconocida.
+  \item El peligro veta: si una sola foto ve peligro en la celda, queda como peligro.
+  \item La suma se satura entre $-6$ y $+8$ una sola vez, al final. Saturar después de cada foto hacía depender
+    el resultado del orden de las fotos, y en una escena quieta el orden no es evidencia.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, x=1cm, y=1cm]
+  \tikzset{voto/.style={draw, minimum width=6mm, minimum height=6mm, inner sep=0pt, font=\scriptsize},
+           celda/.style={draw, thick, minimum width=17mm, minimum height=8mm, align=center, font=\scriptsize}}
+  \foreach \fila/\votos/\suma/\res/\color in {
+      0/{L,L,L,O}/{$-1-1-1+2=-1$}/{libre}/white,
+      1/{L,O}/{$-1+2=+1$}/{ocupado}/black!45,
+      2/{L}/{$-1$, pero 1 foto}/{desconocido}/black!10,
+      3/{L,L,P}/{peligro veta}/{peligro}/black!80} {
+    \node[anchor=west] at (0,-\fila*1.05) {celda \the\numexpr\fila+1\relax};
+    \foreach \v [count=\i] in \votos {
+      \node[voto] at (1.4+\i*0.7,-\fila*1.05) {\v};
+    }
+    \node[anchor=west] at (5.0,-\fila*1.05) {\suma};
+    \draw[->] (8.6,-\fila*1.05) -- (9.2,-\fila*1.05);
+    \node[celda, fill=\color] at (10.2,-\fila*1.05) {};
+    \node[anchor=west] at (11.2,-\fila*1.05) {\res};
+  }
+  \node[anchor=west, font=\scriptsize] at (1.8,0.75) {votos de las fotos};
+  \node[anchor=west, font=\scriptsize] at (5.0,0.75) {suma $L$};
+  \node[anchor=west, font=\scriptsize] at (9.7,0.75) {estado};
+\end{tikzpicture}
+\caption[La regla de evidencia en cuatro celdas]{La regla de evidencia en cuatro celdas de ejemplo. L: una foto
+  la vio libre ($-1$); O: ocupada ($+2$); P: peligro. La celda 3 suma negativo, pero solo una foto la vio, así
+  que queda desconocida.}\label{fig:depto-logodds}
+\end{figure}
+
+La \cref{fig:depto-evidencia} muestra la regla funcionando en la cocina: cuántas fotos vieron cada celda libre,
+cuántas ocupada, la suma y el estado final. Quedaron \UnLibre~m² libres, \UnOcupado~m² ocupados, \UnPeligro~m² de
+peligro y \UnDesconocido~m² sin ver. Hubo \UnConflictos{} celdas en que unas fotos decían libre y otras ocupado:
+la regla dejó \UnConfOcupado{} como ocupadas, \UnConfLibre{} como libres, \UnConfDesc{} como desconocidas y
+\UnConfPeligro{} como peligro. Otros \UnUnaFoto~m² los vio una sola foto; si los vio libres, la regla los deja
+como desconocidos, cuando el giroscopio los daba por libres. Por esa regla y por las poses nuevas, la versión del
+giroscopio tenía \UnVceroLibre~m² libres y esta, \UnLibre.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_depto_evidencia.png}
+\caption[La grilla con evidencia de la cocina]{La grilla con evidencia de la ronda de la cocina. (a) Cuántas
+  fotos vieron cada celda libre y (b) cuántas la vieron ocupada. (c) La suma $L$: negativa es evidencia de libre y
+  positiva, de ocupado. (d) El estado final, con las \RgFotos{} cámaras.}\label{fig:depto-evidencia}
+\end{figure}
+
+La cocina quedó con \UnZonas{} zonas de RCP, igual que con el giroscopio. No es un error de la regla: el piso libre
+del medio de la cocina es justo, y el pedazo que falta para que quepa un rectángulo de 2,0 por 1,3~m, un hueco
+de 0,73~m², está bajo los pies de quien sacó las fotos. La ronda nunca lo ve, y por eso el protocolo pide fotos desde B y C que muestren
+la cinta de A. La regla de los dos puntos de captura, que pide que lo libre lo vean fotos de dos puntos distintos
+y no solo dos fotos, está en el código como opción (\texttt{min\_puntos\_libre = 2}), pero no es el valor por
+defecto: con una ronda desde un solo punto deja 0~m² libres. Esa decisión queda pendiente.
+
+\section{La maqueta 3D en el visor}\label{sec:depto-visor}
+
+\paragraph{Fase 4, exportar.} \texttt{depto.exportar} junta los puntos de todas las fotos en el marco común, hasta
+60\,000 por foto, y escribe dos archivos: \texttt{nube\_depto.ply}, que abre cualquier programa de nubes de
+puntos, y \texttt{visor\_nube.bin}, que lee el visor del proyecto (\texttt{python visor.py}, en
+\texttt{http://127.0.0.1:8765/visor/}). La \cref{fig:depto-visor} muestra la cocina en el visor y su panel de
+controles.
+
+El panel tiene, de arriba abajo: el selector del resultado que se mira y la casilla para seguir el último que
+llegue; tres maneras de colorear los puntos (el color real de la foto, la categoría de la red o la altura); las
+capas que se pueden prender, que son las aristas del grafo, las zonas de RCP, las etiquetas de los nodos y los
+pasos de la cámara (verde al inicio, rojo al final); una regla para medir entre dos puntos; el tamaño del punto;
+dos animaciones, el \emph{armado}, que hace aparecer la nube foto por foto en el orden de captura, y el
+\emph{recorrido}, que mueve la vista por los pasos de la cámara; y dos vistas fijas, desde arriba y desde la cámara. Abajo, el panel explica qué se está viendo y lista
+las aristas del grafo de la escena.
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[c]{0.70\linewidth}
+\centering
+\includegraphics[width=\linewidth]{gen/cap_visor_cocina_arriba.png}\\[1mm]
+\includegraphics[width=\linewidth]{gen/cap_visor_cocina_cat.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.27\linewidth}
+\centering
+\includegraphics[width=\linewidth]{gen/cap_visor_panel.png}
+\end{minipage}
+\caption[La maqueta 3D de la cocina en el visor]{La maqueta 3D de la ronda de la cocina en el visor. Arriba, con el
+  color real de las fotos; abajo, con la categoría de Mask2Former (verde el piso, amarillo otro objeto, rojo el
+  peligro y gris la estructura). A la derecha, el panel de controles del visor. Los metros son de MoGe-2: todavía no se comparan con
+  la huincha.}\label{fig:depto-visor}
+\end{figure}
+
+\section{Los objetos: la misma cosa vista en varias fotos}\label{sec:depto-objetos}
+
+Cada foto ve sus objetos por separado: una mesa vista en cinco fotos son cinco observaciones. Para el grafo del
+departamento hay que saber que son una sola mesa. \texttt{depto/objetos.py} las junta con reglas que se fijaron
+con Astra el 26-11 antes de ver datos (\cref{fig:depto-objetos-regla}):
+
+\begin{enumerate}[nosep]
+  \item Cada observación se pasa a vóxeles de 10~cm en el marco común.
+  \item Dos observaciones son candidatas si vienen de fotos distintas, son de clases compatibles (una mesa y un
+    escritorio sí; una silla y una mesa no) y están en el mismo nivel.
+  \item La cobertura de $a$ sobre $b$ es la fracción de los vóxeles de $a$ que tienen un vóxel de $b$ a un vóxel
+    o menos, contando los 26 vecinos. No pasa de 1 y no depende del orden.
+  \item Se enlazan si la observación menor queda cubierta al menos un 50~\%, la mayor al menos un 15~\%, y hay
+    al menos 5 vóxeles de apoyo.
+  \item Uno a uno por par de fotos: si una observación tiene dos candidatas en la misma foto y la mejor no gana
+    por 0,10 o más, el enlace queda pendiente. No se adivina.
+  \item Los enlaces se aplican de mayor a menor puntaje con \emph{union-find}, y nunca se juntan dos grupos que ya
+    tienen observaciones de una misma foto: en una foto, dos componentes son dos cosas.
+  \item Un objeto queda \emph{confirmado} si se vio en dos fotos o más.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, node distance=5mm and 3.5mm]
+  \node[datos=2.4cm] (obs) {observaciones\\de cada foto\\(máscara + puntos 3D)};
+  \node[proceso=2.2cm, right=of obs] (vox) {vóxeles\\de 10~cm};
+  \node[proceso=2.6cm, right=of vox] (cand) {candidatas: otra foto,\\clase compatible,\\mismo nivel};
+  \node[decision, right=of cand] (cub) {cobertura\\$\ge 0{,}50$ y $\ge 0{,}15$?};
+  \node[decision, below=10mm of cub] (uno) {¿la mejor gana\\por $\ge 0{,}10$?};
+  \node[proceso=3.6cm, left=9mm of uno] (uf) {union-find de mayor a menor\\puntaje, sin juntar dos\\grupos de una misma foto};
+  \node[datos=2.4cm, left=6mm of uf] (obj) {objetos\\(confirmado si\\$\ge 2$ fotos)};
+  \node[rotulo, below=2mm of uno] {no: queda pendiente};
+  \draw[linea] (obs) -- (vox);
+  \draw[linea] (vox) -- (cand);
+  \draw[linea] (cand) -- (cub);
+  \draw[linea] (cub) -- node[rotulo, right] {sí} (uno);
+  \draw[linea] (uno) -- node[rotulo, above] {sí} (uf);
+  \draw[linea] (uf) -- (obj);
+  \draw[linea] (cub.north) -- ++(0,0.5) node[rotulo, above] {no: no se enlazan};
+\end{tikzpicture}
+\caption[Cómo se juntan las observaciones en objetos]{Cómo se juntan las observaciones de un objeto en las
+  distintas fotos. Las reglas no dependen del orden de las fotos; un test lo comprueba.}\label{fig:depto-objetos-regla}
+\end{figure}
+
+En el departamento de Hypersim, en modo verdad, las \HsObs{} observaciones se juntaron en \HsObjetos{} objetos,
+de los que \HsConfirmados{} se vieron en dos fotos o más (\cref{fig:depto-objetos}). Por categoría, las
+observaciones fueron \HsObsOtro{} de otro, \HsObsBlando{} de blando, \HsObsElevado{} de firme elevado y
+\HsObsPuerta{} de puertas. La mediana es de 5,5 fotos por objeto, y el más visto aparece en 153.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_depto_objetos.png}
+\caption[Los objetos del departamento de Hypersim]{Los objetos del departamento de Hypersim en modo verdad.
+  Cuántas observaciones hay de cada categoría, en cuántos objetos quedaron, cuántos se confirmaron con dos fotos
+  o más y en cuántas fotos se ve cada objeto.}\label{fig:depto-objetos}
+\end{figure}
+
+\section{Las piezas y las puertas}\label{sec:depto-piezas}
+
+Con un departamento entero en una sola grilla, hay que partirla en piezas. \path{depto/piezas.py} lo hace con
+morfología sobre la grilla, como se hace en robótica de interiores (\cref{fig:depto-piezas-regla}). El dominio es
+todo lo observado que no es muro; los muebles no separan piezas, los muros sí. Un muro son las celdas con puntos
+de clase muro entre 0,3 y 2,0~m de altura. Las \emph{semillas} son lo que queda del dominio a más de 0,45~m de
+cualquier muro, en componentes de al menos 1~m². Así, un vano de hasta 0,9~m queda cerrado y las dos piezas nacen
+separadas. Después cada semilla vuelve a crecer por el dominio, como un frente de onda, hasta cubrirlo. El nombre
+de cada región sale de las cámaras \emph{paradas} dentro de ella, con la etiqueta de pieza que se anotó en el
+celular, y no de lo que ve cada foto: una mesa del comedor fotografiada desde el pasillo no pasa al pasillo.
+
+Dos piezas se conectan (\emph{conecta con}) si comparten una frontera libre de al menos 0,60~m de ancho, si la
+franja libre sigue al menos 0,50~m hacia cada lado y si alguna foto de cada pieza vio libre esa frontera. La
+etiqueta «puerta» de la red sola no conecta nada; solo le da nombre al vano. Las distancias para llegar con el DEA
+se calculan después con Dijkstra de 8 vecinos, solo por lo libre.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, node distance=5mm and 5mm]
+  \node[datos=2.3cm] (g) {grilla del\\departamento};
+  \node[proceso=2.3cm, right=of g] (dom) {dominio = observado\\sin muro};
+  \node[proceso=2.5cm, right=of dom] (sem) {semillas: a más de\\0,45~m de un muro,\\$\ge 1$~m²};
+  \node[proceso=2.3cm, right=of sem] (cre) {cada semilla\\crece por el\\dominio};
+  \node[proceso=2.5cm, below=8mm of cre] (nom) {nombre: el de las\\cámaras paradas\\adentro};
+  \node[proceso=2.6cm, left=of nom] (con) {conecta con: vano\\$\ge 0{,}60$~m, franja\\$\ge 0{,}50$~m, dos lados};
+  \node[datos=2.3cm, left=of con] (pz) {piezas, vanos\\y distancias};
+  \draw[linea] (g) -- (dom);
+  \draw[linea] (dom) -- (sem);
+  \draw[linea] (sem) -- (cre);
+  \draw[linea] (cre) -- (nom);
+  \draw[linea] (nom) -- (con);
+  \draw[linea] (con) -- (pz);
+\end{tikzpicture}
+\caption[Cómo se parte la grilla en piezas]{Cómo se parte la grilla en piezas y cómo se conectan. Los umbrales de
+  las conexiones se fijaron con Astra el 26-11, antes de ver datos.}\label{fig:depto-piezas-regla}
+\end{figure}
+
+En Hypersim, la regla mostró su punto débil (\cref{fig:depto-piezas}). Con el radio de 0,45~m todo el
+departamento quedó como una sola región de \HsAreaUna~m²: sus pasos miden más de 0,9~m, así que el radio no los
+cierra. Con 0,55~m, que cierra pasos de hasta 1,1~m, nacen \HsAreasTresN{} piezas, de \HsAreasTres~m². No se cambió
+el radio para que diera bien aquí, porque eso sería ajustar el algoritmo a la prueba; queda como pregunta para la
+captura real (\cref{cap:sigue}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{gen/fig_depto_piezas.png}
+\caption[Las piezas del departamento de Hypersim con dos radios]{Las piezas del departamento de Hypersim. (a) El
+  estado del piso y los muros. (b) Con el radio de 0,45~m, una sola región. (c) Con 0,55~m, tres. (d) La regla
+  de las semillas, en palabras.}\label{fig:depto-piezas}
+\end{figure}
+
+\section{Del piso al grafo y al árbol}\label{sec:depto-grafo}
+
+Con los objetos y las piezas, \texttt{depto/grafo.py} escribe las relaciones entre ellos, también con reglas de
+Astra fijadas antes de ver datos. Un objeto está \emph{sobre} el piso si su base está a menos de 0,15~m, y
+\emph{sobre} otro objeto si su base está a 0,10~m o menos de la cara de arriba del otro, con al menos la mitad de
+su huella apoyada y de otra familia de clase (una silla no está sobre otra silla). Dos objetos están \emph{junto
+a} si sus centros están a menos de 0,90~m, en la misma pieza y sin muro en medio; cada objeto aporta sus dos
+vecinos más cercanos. Un objeto pertenece a la pieza que tiene al menos el 70~\% de su huella; si ninguna la
+tiene, queda ambiguo con sus porcentajes.
+
+\texttt{depto/arbol.py} ordena todo eso como un árbol, al estilo de INHerit-SG: casa, planta, pieza, área y objeto,
+con las zonas de RCP colgando de su pieza. Las áreas agrupan los objetos de una pieza cuyas huellas están a 1~m o
+menos, y su nombre sale de una regla sobre las clases de sus miembros: si hay una cama, «zona de dormir»; si hay
+un inodoro o una ducha, «zona de lavado». El árbol se probó en la casa de HM3D, y allí se muestra con su página
+(\cref{sec:hm3d}).
+
+\section{Validar contra la huincha}\label{sec:depto-validar}
+
+\paragraph{Fase 5, validar.} \texttt{depto.validar} compara el grafo con medidas tomadas a mano. Lee un YAML con
+las alturas de la cámara en A, B y C, las distancias entre puntos y, si las hay, las esquinas de los muebles
+medidos y las clases que ninguna zona puede pisar, como la caja de prueba. Aprueba si se cumplen dos cosas:
+ninguna zona de RCP cae sobre un mueble medido ni sobre la caja, y el error de escala, la mediana de modelo sobre
+huincha en las distancias menos uno, es menor al 3~\%. En el modo Hypersim, los muebles son las cajas 3D
+verdaderas de cada instancia y los objetos se puntúan contra las instancias verdaderas, con un IoU por píxel mayor
+a 0,5. El código tiene tests, pero todavía no ha corrido con datos: la ronda de la cocina no tiene medidas de
+huincha. Es lo primero que hay que correr con la captura completa \est{PLAN}.

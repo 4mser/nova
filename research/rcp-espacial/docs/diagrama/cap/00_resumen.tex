@@ -21,26 +21,42 @@ el contrato de datos de NOVA, y se une a su persona con NFC o QR al iniciar sesi
 gemelos, y un monitor con las reglas de NOVA detecta la sospecha de paro, incluida la pérdida de pulso,
 que el contrato de NOVA no deja pasar como medición.
 
-El orquestador es un generador de problemas con la estructura de ContextMatters, escrito en código y sin
-LLM: genera el problema con el mundo y los gemelos, reparte los roles por tiempo de llegada, comprueba que
-cada rol apunte a alguien ubicado y, si no se puede, relaja la meta de $G_0$ (comprimir y traer el DEA) a
-$G_3$ (buscar al paciente). Los avisos van a los colaboradores: instrucciones con rol a los que están
-cerca, difusión por Notife a todos, voz en la sala y el evento a NOVA. Notife manda el mensaje por la
-radio FM, sin internet ni red celular.
+El orquestador tiene dos capas. La primera, el protocolo fijo, es un generador de problemas con la
+estructura de ContextMatters, escrito en código y sin LLM: genera el problema con el mundo y los gemelos,
+reparte los roles por tiempo de llegada, comprueba que cada rol apunte a alguien ubicado y, si no se puede,
+relaja la meta de $G_0$ (comprimir y traer el DEA) a $G_3$ (buscar al paciente). Tarda milisegundos. Los
+avisos van a los colaboradores: instrucciones con rol a los que están cerca, difusión por Notife a todos,
+voz en la sala y el evento a NOVA. Notife manda el mensaje por la radio FM, sin internet ni red celular. La
+segunda capa es un modelo de lenguaje, Qwen3.8-27B en Kaggle, que lee el grafo del mundo como texto y
+propone dónde hacer la RCP, por dónde llevar el DEA y qué decirle a cada uno. Nunca bloquea: el protocolo
+actúa sin esperarlo y todo lo que propone pasa por una revisión en código.
+
+El 26 y el 27-11 el sistema se probó con datos que traen la verdad de cada píxel. En una casa escaneada de
+dos plantas de HM3D, el núcleo armó un árbol del mundo de \HmPiezas{} piezas, \HmAreas{} áreas, \HmObjetos{} objetos y \HmZonas{} zonas de RCP;
+contra esa verdad, Mask2Former marca bien el piso, MoGe-2 se equivoca en la escala y la escalera es el punto
+débil. En una emergencia simulada en esa casa, el protocolo puso a alguien a comprimir a los 10~s y trajo el
+DEA a los 20~s; el modelo de lenguaje decidió bien, pero a los 327~s pensando, sobre una foto del grafo que
+para entonces ya había cambiado. Los cambios a la red neuronal para mejorarlo están diseñados y revisados con
+GPT Astra, pero todavía no se ha entrenado nada.
 
 No todo está en el mismo punto. La capa del mundo corre con datos reales: la vuelta del 25-11 dejó 7
 fotos, y el kernel con el orden nuevo repitió la foto 1 con resultados idénticos. El recorte de las
 personas antes de MoGe-2 no pasó la prueba de relleno, hecha con siluetas sintéticas, y la segunda
 prueba, con una persona real pegada en las fotos, no alcanzó a decidir el orden de las redes: lo decide
-la captura nueva. El monitor y el orquestador se probaron
-con personas simuladas sobre el mundo real de esa foto. El reloj, la cámara de seguimiento y Notife todavía son diseño o plan. La versión
+la captura nueva. El monitor y el protocolo se probaron con personas simuladas sobre el mundo real de esa
+foto, y el orquestador con LLM, en la casa de HM3D. El reloj, la cámara de seguimiento y Notife todavía son
+diseño o plan. La versión
 del 7 de diciembre es más arcaica que la final, pero tiene la misma idea, y cada bloque de los diagramas
 dice si entra en ella.
 
 El \cref{cap:recorrido} muestra el sistema completo y sigue una foto en 29 pasos; los siguientes amplían
-el celular, las dos redes, el estado del mundo de la vuelta y, al final, las personas y el aviso. Todas
-las cifras salen de las constantes del código, de la vuelta del 25-11 o de scripts que corren el código
-con datos simulados, y lo dicen. Es un prototipo de investigación: no debe usarse en una emergencia real,
+el celular, las dos redes, el estado del mundo de la vuelta y las personas y el aviso. Los cuatro últimos
+son nuevos y muestran cada algoritmo con sus imágenes y su interfaz: el modo departamento, que une las fotos de
+varias piezas en un solo mundo (\cref{cap:depto}); las pruebas con datos públicos y el árbol del mundo
+(\cref{cap:datos}); el orquestador con LLM y su demo (\cref{cap:orquestador}); y lo que sigue, con los cambios
+de la red y cuánto se demoran (\cref{cap:sigue}).
+Todas las cifras salen de las constantes del código, de la vuelta del 25-11, de las corridas en Kaggle o de
+scripts que corren el código con datos simulados, y lo dicen. Es un prototipo de investigación: no debe usarse en una emergencia real,
 donde corresponde llamar al 131.
 
 \bigskip
@@ -62,5 +78,28 @@ La decisión & Instrucciones fijas desde el estado del mundo. & Generador de pro
   traer el DEA y relevar.\\
 El aviso & Un texto fijo, el mismo para todos. & Solo a los colaboradores: instrucciones con rol, Notife, voz y
   NOVA.\\
+\end{tabularx}
+\end{minipage}}
+
+\bigskip
+\noindent\fbox{\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+\textbf{Qué se sumó el 27-11}\par\smallskip
+\footnotesize\setlength\tabcolsep{4pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.1cm}
+    >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+ & \textbf{Antes} & \textbf{Ahora}\\
+\midrule
+El departamento & Una ronda desde un punto, unida con el giroscopio. & Poses de todas las fotos juntas con
+  MapAnything, grilla con evidencia, objetos y piezas (\cref{cap:depto}).\\
+Los datos & Una pieza real, sin verdad con que comparar. & Un departamento de Hypersim y una casa de HM3D, con la
+  verdad de cada píxel (\cref{cap:datos}).\\
+Las redes & Sin medir. & Medidas contra la verdad en \RdFotos{} vistas: el piso bien, la escala y la escalera
+  mal.\\
+El grafo & Una pieza, con sus objetos. & Un árbol casa, planta, pieza, área y objeto, escrito como texto para el
+  LLM.\\
+El orquestador & Solo el protocolo, en código. & El protocolo y, alrededor, Qwen3.8-27B con revisión en
+  código; una demo medida (\cref{cap:orquestador}).\\
+La red neuronal & Sin plan. & QLoRA del 8B con una LoRA mixta, diseñado y revisado con GPT Astra; sin
+  entrenar (\cref{cap:sigue}).\\
 \end{tabularx}
 \end{minipage}}

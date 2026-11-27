@@ -1,0 +1,53 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    rotulo/.append style={font=\scriptsize}, proceso/.default=3.0cm, datos/.default=2.2cm]
+  \def\ca{1.7}\def\cb{5.55}\def\cc{9.4}\def\cd{13.25}
+  \node[rotulo, font=\footnotesize\itshape] at (\ca,0) {Al abrir la página};
+  \node[rotulo, font=\footnotesize\itshape] at (\cb,0) {Con cada evento\\de orientación};
+  \node[rotulo, font=\footnotesize\itshape] at (\cc,0) {Cada 700~ms};
+  \node[rotulo, font=\footnotesize\itshape] at (\cd,0) {Al tocar el botón};
+  % al abrir
+  \node[proceso] (a1) at (\ca,-1.25) {\texttt{getUserMedia}: cámara trasera, ideal 1920×1440};
+  \node[decision] (qa) at (\ca,-2.85) {¿Hay\\permiso?};
+  \node[proceso] (a3) at (\ca,-4.4) {\texttt{ImageCapture} sobre la pista y \texttt{wakeLock}};
+  \node[proceso] (a4) at (\ca,-6.1) {\texttt{enviar}, cada 125~ms: cuadro de 640~px, JPEG 0,6, a
+    \texttt{POST /api/cuadro}};
+  \node[extremo, align=center] (a5) at (\ca,-7.75) {Aviso del candado;\\botón apagado};
+  % orientacion
+  \node[proceso] (b1) at (\cb,-1.25) {Chrome entrega $\alpha$, $\beta$, $\gamma$ (W3C)};
+  \node[proceso] (b2) at (\cb,-2.85) {$f=-R\,\hat e_z$; rumbo y cabeceo (\cref{eq:rumbo})};
+  \node[datos] (or) at (\cb,-4.4) {\texttt{orient}};
+  % guia
+  \node[proceso] (c1) at (\cc,-1.25) {\texttt{GET /api/guia}};
+  \node[proceso] (c2) at (\cc,-2.85) {Texto de arriba: «Foto N: sigue la flecha…»};
+  \node[datos] (gu) at (\cc,-4.4) {\texttt{guia}};
+  \node[proceso=4.4cm] (pg) at ($(\cb,-6.1)!0.5!(\cc,-6.1)$) {\texttt{pintarGuia}: flecha y
+    cantidad (\cref{fig:flecha})};
+  % boton
+  \node[proceso] (d1) at (\cd,-1.25) {Apaga el botón y copia \texttt{orient} en \texttt{o}};
+  \node[proceso] (d2) at (\cd,-2.85) {\texttt{takePhoto} a la resolución máxima};
+  \node[proceso] (d3) at (\cd,-4.4) {\texttt{POST /api/foto} con sesión, rumbo y cabeceo};
+  \node[proceso] (d4) at (\cd,-6.1) {Estado: «Foto guardada…»; enciende el botón};
+
+  \draw[linea] (a1) -- (qa);
+  \draw[linea] (qa) -- node[rotulo, right] {sí} (a3);
+  \draw[linea] (a3) -- (a4);
+  \draw[linea] (qa.west) -- ++(-0.25,0) |- node[rotulo, pos=0.1, left] {no} (a5.west);
+  \draw[linea] (b1) -- (b2);
+  \draw[linea] (b2) -- (or);
+  \draw[linea] (c1) -- (c2);
+  \draw[linea] (c2) -- (gu);
+  \draw[linea] (or.south) -- (or.south |- pg.north);
+  \draw[linea] (gu.south) -- (gu.south |- pg.north);
+  \draw[linea] (or.west) -- ++(-0.4,0) |- ($(a4.north east)+(0,-0.15)$);
+  \draw[linea] (d1) -- (d2);
+  \draw[linea] (d2) -- (d3);
+  \draw[linea] (d3) -- (d4);
+  \draw[linea] (or.east) -- (7.48,-4.4) |- (11.45,-0.5) |- (d1.west);
+\end{tikzpicture}
+\caption[Los cuatro procesos de la página del celular]{Los cuatro procesos de la página del celular
+  (pasos 2 a 6). Comparten dos variables, \texttt{orient} y \texttt{guia}. La vista previa que sale
+  de \texttt{enviar} es solo para mirar en el PC: queda en memoria y no entra a la reconstrucción. El
+  detalle del botón está en la \cref{fig:foto}.}\label{fig:pagina}
+\end{figure}

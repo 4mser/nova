@@ -1,0 +1,61 @@
+\chapter{Qué estamos construyendo}\label{cap:sistema}
+
+\section{El problema}
+
+Una RCP bien hecha necesita tres cosas en el primer minuto: alguien que comprima, alguien que traiga el DEA y
+un lugar firme donde poner a la persona. En una casa, quien está al lado de la víctima no siempre sabe dónde
+está el DEA ni si la cama sirve para comprimir. El sistema reparte ese trabajo entre los que están cerca. No
+llama a los servicios de emergencia: actúa en el momento con los colaboradores que hay.
+
+Para hacerlo bien tiene que saber cómo es el lugar y dónde está cada persona, y separa las dos cosas. El lugar
+cambia poco y se arma con fotos, una vez por ronda. Las personas se mueven todo el tiempo y se siguen en vivo.
+La \cref{fig:solucion} muestra la solución entera con el algoritmo de cada bloque, y la
+\cref{fig:arquitectura}, las tres capas con sus pasos y su estado.
+
+\section{Palabras que se usan}
+
+\begin{description}[leftmargin=0pt,itemsep=1pt,parsep=0pt]
+  \item[Nube de puntos.] Un punto 3D, en metros, por cada píxel de la foto. La da MoGe-2.
+  \item[Grafo del mundo.] La lista de cosas del lugar y cómo se relacionan: esta silla está en este living, que
+    conecta con esta cocina. Aquí tiene forma de árbol (casa, planta, pieza, área, objeto), como en
+    INHerit-SG~\cite{inherit}.
+  \item[Zona de RCP.] Un rectángulo libre de 2,0 por 1,3~m en el piso, donde cabe la víctima y quien comprime.
+    Si solo cabe uno más chico, se marca como \emph{espacio justo}.
+  \item[Gemelo.] La copia digital de cada persona: dónde está, de cuándo es esa posición y sus signos vitales.
+  \item[Protocolo.] Las reglas fijas, escritas en código, que deciden quién comprime y quién trae el DEA.
+    Nunca las cambia un modelo de lenguaje.
+  \item[Orquestador.] Un modelo de lenguaje (LLM) que lee el grafo como texto y propone lo que el protocolo no
+    cubre: dónde conviene hacer la RCP, por dónde ir y qué decirle a cada uno.
+  \item[Kaggle.] Un servicio con GPU gratis por cuota semanal. Ahí corren todas las redes neuronales; el PC solo
+    corre código sin redes.
+\end{description}
+
+\IfFileExists{cap/fig_solucion.tex}{\input{cap/fig_solucion}}{}
+\input{inf/fig/arquitectura}
+
+\section{Qué está probado y qué no}\label{sec:estado}
+
+La \cref{tab:estado} resume en qué punto está cada parte el 27 de noviembre. Lo marcado \est{PLAN} en las
+figuras queda para después del 7 de diciembre, cuando se entrega una primera versión más simple que la
+final.
+
+\begin{table}[htbp]
+\centering
+\caption{El estado de cada parte, con la evidencia que lo respalda.}\label{tab:estado}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.1cm} >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Parte} & \textbf{Estado y evidencia}\\
+\midrule
+Fotos del celular & En uso. Una vuelta real de 7 fotos el 25-11 (\cref{sec:vuelta}).\\
+Redes en Kaggle & En uso. Medidas contra la verdad en \RdFotos{} vistas de HM3D (\cref{sec:redes-verdad}).\\
+Núcleo y grafo & En uso. Probado en una pieza real, un departamento de Hypersim y una casa de HM3D
+  (\cref{cap:datos}).\\
+Personas y monitor & Probados con personas simuladas sobre el mundo real. Faltan el reloj y la cámara de
+  seguimiento reales.\\
+Protocolo y avisos & En código y con tests; Notife es simulado.\\
+Orquestador (Qwen) & Prueba corta y demo medidas (\cref{sec:demo}); el entrenamiento es plan
+  (\cref{cap:sigue}).\\
+\bottomrule
+\end{tabularx}
+\end{table}

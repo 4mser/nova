@@ -5,8 +5,11 @@
 % 25-11-2026 (7 fotos, sesión retq9642); lo estimado lo dice el texto.
 % Las tablas y cifras medidas salen de gen_cifras.py, gen_cap3.py y gen_cap4.py (desde la raíz del repo; leen
 % fotos/ y resultados/ sin correr redes; gen_cap4.py además corre personas.py y aviso.py con personas
-% simuladas) y entran con \filasgen, \VerbatimInput y gen/cifras_cap*.tex.
-% Compilar con XeLaTeX desde docs/diagrama, dos veces:  xelatex -output-directory=build diagrama.tex
+% simuladas) y entran con \filasgen, \VerbatimInput y gen/cifras_cap*.tex. Los capítulos 6 a 9 (departamento, datos públicos,
+% orquestador con LLM y lo que sigue, 27-11) usan gen_reales.py y gen/cifras_reales.tex; la versión corta de 30
+% páginas de lo mismo es informe.tex.
+% Compilar con XeLaTeX desde docs/diagrama, dos veces:
+%   xelatex -output-directory=build -jobname=informe_completo diagrama.tex
 % (en build/ porque el visor de PDF suele dejar bloqueado diagrama.pdf).
 \documentclass[11pt,a4paper,oneside]{report}
 
@@ -68,8 +71,15 @@
 \usepackage{fancyvrb}
 \usepackage{xurl}
 
-\hypersetup{pdftitle={Diagrama del sistema de escaneo guiado por fotos},
+% Cifras de las pruebas con datos reales y del orquestador (gen_reales.py; capítulos 6 a 9; el modo departamento usa además gen_algoritmos.py, gen/cifras_depto.tex).
+\input{gen/cifras_reales}
+\input{gen/cifras_depto}
+
+\hypersetup{pdftitle={Guiar una RCP con un modelo del mundo y un orquestador (informe completo)},
   pdfauthor={Benjamin Campos}}
+
+% El título de la bibliografía, en el idioma del documento.
+\addto\captionsspanish{\renewcommand\bibname{Referencias}}
 
 \begin{document}
 
@@ -79,16 +89,19 @@
 \vspace{4pt}
 {La nube de puntos para guiar una RCP (\texttt{rcp-espacial})\par}
 \vspace{4cm}
-{\LARGE\bfseries Diagrama del sistema de escaneo\\[4pt] guiado por fotos\par}
+{\LARGE\bfseries Guiar una RCP con un modelo\\[4pt] del mundo y un orquestador\par}
 \vspace{1cm}
-{\large Documento técnico, entregas 1 a 5:\\[2pt] el sistema, el celular, las redes,\\[2pt]
-  el estado del mundo y las personas\par}
+{\large Informe técnico completo:\\[2pt] el sistema, el celular, las redes, el mundo y las personas,\\[2pt]
+  el modo departamento, las pruebas con datos públicos\\[2pt] y el orquestador con un modelo de lenguaje\par}
+\vspace{8mm}
+{\small Reemplaza al «Diagrama del sistema de escaneo guiado por fotos» (entregas 1 a 8).\\
+  Conserva sus cinco primeros capítulos y rehace los nuevos con las imágenes de cada algoritmo.\par}
 \vfill
 {\large Benjamin Campos\par}
 \vspace{2cm}
 {Borrador para revisión\par}
 \vspace{4pt}
-{Noviembre de 2026\par}
+{27 de noviembre de 2026\par}
 \end{titlepage}
 
 \pagenumbering{roman}
@@ -104,5 +117,18 @@
 \input{cap/03_redes}
 \input{cap/035_mundo}
 \input{cap/04_personas}
+\input{cap/045_depto}
+\input{cap/05_datos}
+\input{cap/06_orquestador}
+\input{cap/07_sigue}
+
+% Referencias de los capítulos 6 a 9 (las del informe corto y del paper, más MapAnything).
+\begin{thebibliography}{99}
+\addcontentsline{toc}{chapter}{\bibname}
+\small
+\input{inf/bib_items}
+\bibitem{mapanything} Meta AI. \emph{MapAnything}. Código en \url{https://github.com/facebookresearch/map-anything}
+  (commit \texttt{3d10cf7}) y modelo \texttt{facebook/map-anything-apache} en Hugging Face, licencia Apache~2.0.
+\end{thebibliography}
 
 \end{document}

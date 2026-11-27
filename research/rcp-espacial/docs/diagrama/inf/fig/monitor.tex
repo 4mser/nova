@@ -1,0 +1,39 @@
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    node distance=6mm]
+  \node[extremo] (m0) {Llega un mensaje de la persona P};
+  \node[decision, below=of m0] (d0) {¿Pérdida\\de pulso?};
+  \node[decision, below=8mm of d0] (d1) {¿Dentro\\del rango?};
+  \node[decision, below=8mm of d1] (d2) {¿Calidad\\$\geq 0{,}5$?};
+  \node[proceso=4.2cm, below=8mm of d2] (p1) {Clasifica con los umbrales: normal, atención o aviso};
+  \node[decision, below=of p1] (d3) {¿Baja\\de nivel?};
+  \node[decision, below=8mm of d3] (d4) {¿10~s seguidos\\más abajo?};
+  \node[proceso=3.2cm, below=8mm of d4] (mm) {Se mantiene en el nivel anterior};
+  \node[proceso=4.4cm, right=1.3cm of d0] (mp) {Si su calidad es de 0,5 o más, P pasa a sospecha de paro:
+    aviso al instante y la pregunta a quien está cerca};
+  \node[proceso=4.4cm, right=1.3cm of d1] (md) {Se descarta, aunque sea un pulso 0};
+  \node[proceso=4.4cm, right=1.3cm of d2] (mc) {No se usa para alertar};
+  \node[proceso=4.4cm, right=1.3cm of d3] (ms) {Toma el nivel medido al instante; si sube a atención o
+    aviso, alerta};
+  \node[proceso=4.4cm, right=1.3cm of d4] (mb) {Baja de nivel y avisa la vuelta a lo normal};
+  \node[proceso=3.6cm, left=1.2cm of d2] (w) {Aparte, en cada revisión: un sensor que reportó y calla
+    120~s pasa a «sin dato»};
+  \draw[linea] (m0) -- (d0);
+  \draw[linea] (d0) -- node[rotulo, right] {no} (d1);
+  \draw[linea] (d0) -- node[rotulo, above] {sí} (mp);
+  \draw[linea] (d1) -- node[rotulo, right] {sí} (d2);
+  \draw[linea] (d1) -- node[rotulo, above] {no} (md);
+  \draw[linea] (d2) -- node[rotulo, right] {sí} (p1);
+  \draw[linea] (d2) -- node[rotulo, above] {no} (mc);
+  \draw[linea] (p1) -- (d3);
+  \draw[linea] (d3) -- node[rotulo, above] {no} (ms);
+  \draw[linea] (d3) -- node[rotulo, right] {sí} (d4);
+  \draw[linea] (d4) -- node[rotulo, above] {sí} (mb);
+  \draw[linea] (d4) -- node[rotulo, right] {no} (mm);
+\end{tikzpicture}
+\caption[El monitor, mensaje por mensaje]{El monitor, mensaje por mensaje (\texttt{personas.Monitor}).
+  Todo es de MonitorSalud de NOVA salvo el primer rombo, el evento de pérdida de pulso, que agrega este
+  diseño y hay que acordar con NOVA. El bloque de la izquierda corre aparte, cada vez que la central revisa
+  a los gemelos.}\label{fig:monitor}
+\end{figure}

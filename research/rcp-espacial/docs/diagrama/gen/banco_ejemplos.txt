@@ -1,0 +1,16 @@
+pregunta  Una persona colapsó en la pieza «baño 1». ¿A qué zona de RCP la llevas? Elige la que queda a
+          menos piezas de distancia.
+formato   {"zona": "<id de la zona, p. ej. z3, o ninguna>"}
+aceptada  {"pieza": "baño 1", "aceptadas": ["z1", "z2"], "saltos": 1}
+trivial   {"zona": "ninguna"}
+
+pregunta  Desde la pieza «baño 1», ¿por qué piezas pasas para llegar a la zona z3? Usa el camino más
+          corto e incluye la pieza de partida y la de la zona.
+formato   {"piezas": ["<pieza de partida>", "...", "<pieza de la zona>"]}
+aceptada  {"pieza": "baño 1", "zona": "z3", "destino": "dormitorio 1", "saltos": 4}
+trivial   {"piezas": ["baño 1", "dormitorio 1"]}
+
+pregunta  ¿Cuántos objetos de clase «backpack» hay en la planta 0?
+formato   {"n": <entero>}
+aceptada  {"clase": "backpack", "planta": 0, "n": 3}
+trivial   {"n": 2}

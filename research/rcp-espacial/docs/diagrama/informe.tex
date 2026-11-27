@@ -1,0 +1,129 @@
+% Informe corto de rcp-espacial (máximo 30 páginas), para leerlo sin conocer el proyecto.
+% Junta los diagramas de los algoritmos de diagrama.tex (versión extendida, 75 páginas, congelada el 26-11) con
+% las pruebas sobre datos reales del 26 y 27-11: Hypersim, HM3D, las redes contra la verdad, el banco
+% verificable, la prueba corta de Qwen y la demo del orquestador.
+% Los diagramas están copiados en inf/fig/ (iguales a los de cap/, salvo referencias a tablas que aquí no van).
+% Las cifras salen de gen_cifras.py, gen_cap3.py, gen_cap4.py, gen_nubes.py y gen_reales.py; ninguna va a mano.
+% Compilar con XeLaTeX desde docs/diagrama, dos veces:  xelatex -output-directory=build informe.tex
+\documentclass[11pt,a4paper,oneside]{report}
+
+\usepackage{fontspec}
+\usepackage[spanish,es-noshorthands,es-nolists,es-tabla]{babel}
+\usepackage[a4paper,top=2.5cm,bottom=2.5cm,left=3cm,right=2.5cm]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,tabularx,array,multirow,longtable}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds,shapes.geometric,shapes.misc}
+\usepackage{csquotes}
+\usepackage[skip=6pt]{caption}
+\usepackage{placeins}
+% Flotantes más apretados: con 30 páginas de límite no puede quedar media página en blanco.
+\renewcommand\topfraction{0.92}
+\renewcommand\bottomfraction{0.6}
+\renewcommand\textfraction{0.06}
+\renewcommand\floatpagefraction{0.82}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{4}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\widowpenalty=10000
+\emergencystretch=1.5em
+\interfootnotelinepenalty=10000
+\clubpenalty=10000
+\usepackage[hidelinks]{hyperref}
+\usepackage[spanish,noabbrev]{cleveref}
+
+\crefname{table}{tabla}{tablas}
+\crefname{figure}{figura}{figuras}
+\crefname{chapter}{capítulo}{capítulos}
+\crefname{section}{sección}{secciones}
+\crefname{subsection}{sección}{secciones}
+\crefname{equation}{ecuación}{ecuaciones}
+
+% Capítulos como en el Hito 1, con menos aire arriba para que quepa en 30 páginas.
+\titleformat{\chapter}[display]{\normalfont\bfseries}{\large\chaptertitlename\ \thechapter}{6pt}{\LARGE}
+\titlespacing*{\chapter}{0pt}{-12pt}{14pt}
+% Un capítulo nuevo no salta de página (las figuras van arriba o abajo de la página, cerca de su texto).
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\chapter}{\if@openright\cleardoublepage\else\clearpage\fi}{\par\vspace{18pt}}{}{%
+  \PackageError{informe}{No se pudo quitar el salto de página de chapter}{}}
+\makeatother
+
+%----------------------------- Diagramas -----------------------------
+% Los mismos estilos del Hito 1: procesos en rectángulo, datos en cilindro, decisiones en rombo,
+% extremos redondeados y las propuestas con línea discontinua. Todo en negro.
+\tikzset{
+  flujo/.style={>={Stealth[length=2.2mm]}, font=\small, node distance=6mm and 8mm,
+    every node/.append style={execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}}},
+  proceso/.style={draw, rectangle, align=center, text width=#1, minimum height=8mm, inner sep=3.5pt},
+  proceso/.default=3.4cm,
+  decision/.style={draw, diamond, aspect=2.4, align=center, inner sep=0.5pt, font=\footnotesize},
+  datos/.style={draw, cylinder, shape border rotate=90, aspect=0.16, align=center,
+    text width=#1, minimum height=9mm, fill=black!4, inner sep=3pt},
+  datos/.default=2.6cm,
+  extremo/.style={draw, rounded rectangle, align=center, inner sep=3.5pt, minimum height=7mm},
+  rotulo/.style={font=\footnotesize, align=center, inner sep=1.5pt},
+  linea/.style={->},
+}
+
+\makeatletter
+\newcommand*\filasgen[1]{\@@input #1 }
+% La bibliografía va como sección al final del último capítulo, no como capítulo aparte.
+\renewenvironment{thebibliography}[1]{\list{\@biblabel{\@arabic\c@enumiv}}%
+  {\settowidth\labelwidth{\@biblabel{#1}}\leftmargin\labelwidth\advance\leftmargin\labelsep
+   \usecounter{enumiv}\let\p@enumiv\@empty\renewcommand\theenumiv{\@arabic\c@enumiv}}%
+  \sloppy\clubpenalty4000\@clubpenalty\clubpenalty\widowpenalty4000\sfcode`\.\@m}{\endlist}
+\makeatother
+
+\newcommand*\est[1]{{\setlength\fboxsep{1pt}\setlength\fboxrule{0.4pt}%
+  \fbox{\fontsize{6.5}{7}\selectfont\sffamily #1}}}
+% Lo que todavía no se puede escribir porque falta el dato: queda a la vista, con borde.
+\newcommand\pendiente[1]{\par\medskip\noindent\fbox{\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+  \small\textbf{Pendiente.} #1\end{minipage}}\par\medskip}
+\usepackage{fancyvrb}
+\usepackage{multicol}
+\usepackage{xurl}
+
+\input{gen/cifras_cap3}
+\input{gen/cifras_cap4}
+\input{gen/cifras_mundo}
+\input{gen/cifras_reales}
+
+\hypersetup{pdftitle={Guiar una RCP con un modelo del mundo: informe},
+  pdfauthor={Benjamin Campos}}
+
+\begin{document}
+
+% La portada comparte página con el índice: con 30 páginas de límite no se gasta una hoja entera en el título.
+\pagenumbering{roman}
+\thispagestyle{empty}
+\begin{center}
+{\large NOVA · la nube de puntos para guiar una RCP (\texttt{rcp-espacial})\par}
+\vspace{1.2cm}
+{\LARGE\bfseries Guiar una RCP con un modelo\\[4pt] del mundo y un orquestador\par}
+\vspace{0.35cm}
+{\large Informe del sistema y de las pruebas con datos reales\par}
+\vspace{0.35cm}
+{\large Benjamin Campos\par}
+\vspace{2pt}
+{Borrador para revisión, 27 de noviembre de 2026\par}
+\end{center}
+\vspace{0.5cm}
+{\singlespacing\let\clearpage\relax\tableofcontents}
+\clearpage
+\input{inf/00_resumen}
+\clearpage
+\pagenumbering{arabic}
+
+\input{inf/01_sistema}
+\input{inf/02_mundo}
+\input{inf/03_datos}
+\input{inf/04_orquestador}
+\input{inf/05_sigue}
+
+\end{document}

@@ -1,0 +1,51 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    proceso/.default=4.0cm]
+  \def\xa{0}\def\xb{6.6}\def\xc{11.6}
+  \node[rotulo, font=\footnotesize\itshape] at (\xa,0.6) {Celular};
+  \node[rotulo, font=\footnotesize\itshape] at (\xb,0.6) {Servidor en vivo del PC};
+  \node[extremo] (t0) at (\xa,0) {Toque en el botón};
+  \node[proceso] (t1) at (\xa,-1.15) {Apaga el botón; $o \leftarrow$ \texttt{orient}};
+  \node[proceso] (t2) at (\xa,-2.4) {\texttt{getPhotoCapabilities}: ancho y alto máximos};
+  \node[proceso] (t3) at (\xa,-3.75) {\texttt{takePhoto}: JPEG de 4000×3000 con EXIF
+    (orientación 6, 13~mm)};
+  \node[proceso] (t4) at (\xa,-5.15) {\texttt{POST /api/foto}\\\texttt{?sesion\&rumbo\&cabeceo}};
+  \node[proceso] (t5) at (\xa,-11.6) {«Foto guardada: 3000×4000 · 13~mm»; enciende el botón};
+  \node[decision] (s1) at (\xb,-1.15) {¿Ruta\\conocida?};
+  \node[decision] (s2) at (\xb,-2.75) {¿Tamaño\\válido y $\le$30~MB?};
+  \node[decision] (s3) at (\xb,-4.45) {¿Empieza con\\\texttt{FF D8}?};
+  \node[proceso=4.8cm] (s4) at (\xb,-5.95) {Rumbo y cabeceo: si no son números finitos,
+    quedan nulos};
+  \node[decision] (s5) at (\xb,-7.4) {¿Pillow lee\\la cabecera?};
+  \node[proceso=4.8cm] (s6) at (\xb,-8.95) {Guarda \texttt{vivo\_\ldots.jpg} y el \texttt{.json}
+    con tamaño, FOV, rumbo, cabeceo y sesión};
+  \node[proceso=4.8cm] (s7) at (\xb,-10.3) {Pasa la foto a la cola y a la guía (pasos 9 y 10)};
+  \node[proceso=4.8cm] (s8) at (\xb,-11.6) {Responde 200 con el JSON};
+  \node[extremo] (x1) at (\xc,-1.15) {404};
+  \node[extremo] (x2) at (\xc,-2.75) {400 o 413};
+  \node[extremo] (x3) at (\xc,-4.45) {400};
+  \node[extremo] (x4) at (\xc,-7.4) {400};
+  \draw[linea] (t0) -- (t1);
+  \draw[linea] (t1) -- (t2);
+  \draw[linea] (t2) -- (t3);
+  \draw[linea] (t3) -- (t4);
+  \draw[linea] (t4.east) -- ++(0.5,0) |- (s1.west);
+  \draw[linea] (s1) -- node[rotulo, right] {sí} (s2);
+  \draw[linea] (s2) -- node[rotulo, right] {sí} (s3);
+  \draw[linea] (s3) -- node[rotulo, right] {sí} (s4);
+  \draw[linea] (s4) -- (s5);
+  \draw[linea] (s5) -- node[rotulo, right] {sí} (s6);
+  \draw[linea] (s6) -- (s7);
+  \draw[linea] (s7) -- (s8);
+  \draw[linea] (s8) -- (t5);
+  \draw[linea] (s1) -- node[rotulo, above] {no} (x1);
+  \draw[linea] (s2) -- node[rotulo, above] {no} (x2);
+  \draw[linea] (s3) -- node[rotulo, above] {no} (x3);
+  \draw[linea] (s5) -- node[rotulo, above] {no} (x4);
+\end{tikzpicture}
+\caption[La foto, del toque a la respuesta]{La foto, del toque a la respuesta (pasos 6 a 9). La
+  orientación se copia en el instante del toque, antes de \texttt{takePhoto}. Si el servidor responde
+  un error, el celular muestra «No se pudo sacar la foto» con el motivo. Código:
+  \texttt{en\_vivo.py:703} en el celular, \texttt{:154} y \texttt{:67} en el PC.}\label{fig:foto}
+\end{figure}

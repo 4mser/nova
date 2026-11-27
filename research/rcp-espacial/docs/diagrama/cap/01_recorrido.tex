@@ -47,12 +47,13 @@ vigilar sus signos, y los bloques~4 y~5, el generador de problemas y los avisos.
     el marco del piso. El reloj de cada persona da sus signos vitales, pero no su posición: el reloj se une
     a la persona que sigue la cámara con NFC o QR al iniciar sesión, y más adelante con anclas UWB. Con eso
     se arman los gemelos, y un monitor con las reglas de NOVA detecta la sospecha de paro.
-  \item[El generador de problemas y los avisos (pasos 35 a 37).] Es el orquestador: un generador de
-    problemas al estilo de ContextMatters, escrito en código y sin LLM en la v0. Con el mundo y los gemelos
+  \item[El generador de problemas y los avisos (pasos 35 a 37).] Es la primera capa del orquestador, el
+    protocolo fijo: un generador de problemas al estilo de ContextMatters, escrito en código y sin LLM. Con el mundo y los gemelos
     arma el problema, elige la meta más completa que se puede cumplir, de $G_0$ a $G_3$, y reparte los
     roles: comprime, trae el DEA y releva. Los avisos van a los colaboradores: instrucciones con rol a los
     que están cerca, difusión por Notife a todos, voz en la sala y el evento \texttt{sospecha\_paro} a
-    NOVA. Notife difunde desde la central, en un solo sentido.
+    NOVA. Notife difunde desde la central, en un solo sentido. La segunda capa, un modelo de lenguaje que
+    trabaja alrededor del protocolo sin bloquearlo, está en el \cref{cap:orquestador}.
 \end{description}
 
 Cada bloque de la \cref{fig:arquitectura} lleva su estado, con las etiquetas de los planos de NOVA
@@ -105,7 +106,7 @@ mensajes.
     de problemas, en la central} (35). Al estilo de ContextMatters, en código y sin LLM
     (\texttt{aviso.py}): con el mundo y los gemelos genera el problema, lo resuelve repartiendo los roles
     (comprime, trae el DEA, releva), lo comprueba y, si la meta no se puede, la relaja de $G_0$ a $G_3$.
-    \est{SIMULADO}\quad Con un LLM: \est{PLAN}};
+    \est{SIMULADO}\quad Con un LLM alrededor (\cref{cap:orquestador}): \est{SIMULADO}};
   \node[proceso=3.15cm, anchor=north, minimum height=15mm] (o1) at ($(c1.south -| 1.85,0)+(0,-0.85)$)
     {Instrucciones con rol a los colaboradores cercanos (37)\\\est{SIMULADO}};
   \node[proceso=3.15cm, densely dashed, anchor=north, minimum height=15mm] (o2)
@@ -459,7 +460,8 @@ imagen corrige todavía ese rumbo.
 El tercero es que las dos capas se tocan solo en el orquestador. La posición que da la cámara tiene que
 estar en el mismo marco del piso que el mapa, pero hoy no hay ningún paso que alinee la cámara de
 seguimiento con el mundo de las fotos. Tampoco hay todavía reloj ni cámara de verdad: el monitor y el
-orquestador se probaron con personas simuladas sobre el mundo real de una foto (\cref{sec:ejemplo-aviso}).
+protocolo se probaron con personas simuladas sobre el mundo real de una foto (\cref{sec:ejemplo-aviso}), y el
+orquestador con LLM, con personas simuladas en una casa de HM3D (\cref{sec:demo}).
 
 \section{Propuestas pendientes}\label{sec:propuestas}
 
@@ -500,10 +502,17 @@ Cada capítulo siguiente amplía una parte de las figuras con su propio diagrama
     una foto real. Es el \cref{cap:redes}.
   \item El estado del mundo de la vuelta del 25-11 (pasos 16 a 29, ya corridos): la nube de puntos de cada
     foto, la grilla del piso y el grafo que lee el generador de problemas. Es el \cref{cap:mundo}.
-  \item Las personas y el orquestador (pasos 30 a 37): el recorte, los gemelos con reloj y cámara, el
+  \item Las personas y el protocolo (pasos 30 a 37): el recorte, los gemelos con reloj y cámara, el
     monitor, el generador de problemas, los canales del aviso y un ejemplo con la foto 1. Es el
     \cref{cap:personas}.
+  \item Las pruebas con datos reales: un departamento de Hypersim y una casa de dos plantas de HM3D en modo
+    verdad, con el árbol del mundo completo, y las dos redes medidas contra esa verdad. Es el
+    \cref{cap:datos}.
+  \item El orquestador con un modelo de lenguaje: dónde entra, el banco verificable con que se mide, una demo
+    de un paro en la casa de HM3D con su video, y cómo cambia el grafo mientras el modelo piensa. Es el
+    \cref{cap:orquestador}.
+  \item Qué sigue: los cambios de la red neuronal diseñados con GPT Astra, sin entrenar todavía, y qué
+    tiempos están medidos y cuáles estimados. Es el \cref{cap:sigue}.
   \item Pendientes: el núcleo por foto (pasos 17 a 24) con las fallas del 25-11, el mapa de la ronda
-    (pasos 25 a 29) con el pivote y la fusión, la gravedad, la ronda 2 con MapAnything y el orquestador
-    con un LLM.
+    (pasos 25 a 29) con el pivote y la fusión, la gravedad y la ronda 2 con MapAnything.
 \end{enumerate}
