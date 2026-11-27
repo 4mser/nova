@@ -243,6 +243,9 @@ def resolver(problema, camino=None):
         return None
     if meta == "G2":
         return dict(roles={}, tiempos_s={})
+    # `camino` devuelve math.inf cuando no hay camino por el piso: a esa persona no se le da un rol que no puede
+    # cumplir (antes se medía en línea recta, a través del muro)
+    ay = {a: pos for a, pos in ay.items() if math.isfinite(_d(camino, pos, pp))}
     if meta == "G1" and len(ay) >= 1:
         comp = min(ay, key=lambda a: _d(camino, ay[a], pp))
         otros = sorted((a for a in ay if a != comp), key=lambda a: _d(camino, ay[a], pp))
@@ -255,8 +258,10 @@ def resolver(problema, camino=None):
             t_comp = _d(camino, ay[comp], pp) / VEL_M_S
             t_dea = (_d(camino, ay[trae], dea) + _d(camino, dea, pp)) / VEL_M_S + T_TOMAR_DEA_S
             clave = (round(t_comp, 1), round(t_dea, 1))
-            if mejor is None or clave < mejor[0]:
+            if math.isfinite(t_dea) and (mejor is None or clave < mejor[0]):
                 mejor = (clave, comp, trae)
+        if mejor is None:                 # nadie puede traer el DEA por el piso: se relaja a G1
+            return None
         (t_comp, t_dea), comp, trae = mejor
         resto = sorted((a for a in ay if a not in (comp, trae)), key=lambda a: _d(camino, ay[a], pp))
         roles = dict(comprime=comp, trae_dea=trae, **(dict(releva=resto[0]) if resto else {}))
@@ -272,6 +277,8 @@ def motivo(problema):
         return "no hay ningún colaborador ubicado cerca"
     if h["meta"] == "G0" and h["dea"] is None:
         return "no se sabe dónde está el DEA"
+    if h["meta"] == "G0" and len(h["ayudantes"]) >= 2:
+        return "nadie tiene camino por el piso para traer el DEA"
     if h["meta"] == "G0":
         return "hace falta un segundo colaborador para traer el DEA sin dejar solo al paciente"
     return "no se puede cumplir"
