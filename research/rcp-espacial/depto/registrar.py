@@ -130,6 +130,12 @@ def nucleo_de_foto(fila, cache):
     m = dict(np.load(carpeta / "mapas.npz", allow_pickle=False))
     info = json.loads((carpeta / "info.json").read_text()) if (carpeta / "info.json").exists() else {}
     estado, ex = em.construir_estado(m, info)
+    return guardar_nucleo(archivo, estado, ex)
+
+
+def guardar_nucleo(archivo, estado, ex):
+    """Lo que el modo departamento guarda del núcleo de una foto (piso y centros de celda), en `archivo`."""
+    import mapa_vivo
     g = ex["grilla"]
     grilla = {"x0": float(g.x0), "y0": float(g.y0), "libre": ex["libre"], "ocupado": ex["ocupado"],
               "peligro": ex["peligro"]}
@@ -137,6 +143,7 @@ def nucleo_de_foto(fila, cache):
     salida = {"R": ex["R"], "O": ex["O"], "altura": np.float64(estado["marco"]["altura_camara_m"]),
               "fiable": np.bool_(estado["marco"]["piso_fiable"]), "libre": c["libre"], "ocupado": c["ocupado"],
               "peligro": c["peligro"]}
+    archivo = Path(archivo)
     archivo.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(archivo, **salida)
     return salida
