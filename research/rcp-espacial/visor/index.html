@@ -216,7 +216,7 @@ function construir() {
     const color = a.rel.startsWith('peligro') ? '#ef4444' : a.rel.startsWith('a ') ? '#22d3ee'
       : a.rel === 'sobre' ? '#e2e8f0' : '#64748b';
     capaGrafo.add(linea(pa, pb, color));
-    if (a.rel !== 'junto a') capaGrafo.add(etiqueta(a.rel, 'rel', pa.clone().lerp(pb, .5)));
+    if (a.rel !== 'junto a' && a.rel !== 'en') capaGrafo.add(etiqueta(a.rel, 'rel', pa.clone().lerp(pb, .5)));
     lista.push(`<li>${nombreNodo[a.de]} <b>${a.rel}</b> ${nombreNodo[a.a]}</li>`);
   }
   $('aristas').innerHTML = lista.join('') || '<li>sin aristas</li>';
