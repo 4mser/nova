@@ -1,0 +1,42 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    proceso/.default=4.6cm]
+  \def\xm{0}\def\xd{5.6}\def\xi{-4.2}
+  \node[extremo] (n0) at (\xm,0) {\texttt{python en\_vivo.py}};
+  \node[proceso] (n1) at (\xm,-1.15) {Hilo \texttt{insistir}: un intento de conexión};
+  \node[decision] (q1) at (\xm,-2.7) {¿Primer intento\\y \texttt{--vincular}?};
+  \node[proceso=3.6cm] (n2) at (\xd,-2.7) {\texttt{adb pair} con el código; destino por mDNS
+    (\texttt{\_adb-tls-pairing}) o \texttt{--ip}};
+  \node[proceso] (n3) at (\xm,-4.45) {\texttt{adb devices}; si no hay ninguno, mDNS
+    \texttt{\_adb-tls-connect} hasta 20~s y \texttt{adb connect}};
+  \node[decision] (q2) at (\xm,-6.05) {¿Hay un\\celular?};
+  \node[proceso] (n4) at (\xm,-7.45) {Fija \texttt{ANDROID\_SERIAL}, prefiriendo IP:puerto};
+  \node[proceso] (n5) at (\xm,-8.7) {\texttt{adb reverse tcp:8766 tcp:8766}};
+  \node[decision] (q3) at (\xm,-10.0) {¿Funcionó?};
+  \node[proceso] (n6) at (\xm,-11.4) {\texttt{KEYCODE\_WAKEUP} y \texttt{am start} de Chrome\\en
+    \texttt{localhost:8766/celular}};
+  \node[extremo] (n7) at (\xm,-12.75) {Chrome pide el permiso de cámara};
+  \node[proceso=2.4cm] (r) at (\xi,-8.05) {Espera 10~s y vuelve a intentar, ya sin código};
+
+  \draw[linea] (n0) -- (n1);
+  \draw[linea] (n1) -- (q1);
+  \draw[linea] (q1) -- node[rotulo, above] {sí} (n2);
+  \draw[linea] (q1) -- node[rotulo, right] {no} (n3);
+  \draw[linea] (n2.south) |- node[rotulo, pos=0.25, right] {emparejó} (n3.east);
+  \draw[linea] (n3) -- (q2);
+  \draw[linea] (q2) -- node[rotulo, right] {sí} (n4);
+  \draw[linea] (n4) -- (n5);
+  \draw[linea] (n5) -- (q3);
+  \draw[linea] (q3) -- node[rotulo, right] {sí} (n6);
+  \draw[linea] (n6) -- (n7);
+  \draw[linea] (q2.west) -| node[rotulo, pos=0.2, above] {no} (r.north);
+  \draw[linea] (q3.west) -| node[rotulo, pos=0.2, below] {no} (r.south);
+  \draw[linea] (r.west) -- ++(-0.35,0) |- (n1.west);
+  \draw[linea] (n2.east) -- ++(0.35,0) |- node[rotulo, pos=0.25, right] {falla} (n1.east);
+\end{tikzpicture}
+\caption[La conexión del celular (paso 1)]{La conexión del celular (paso 1). El hilo reintenta cada 10~s
+  hasta lograrlo una vez; después ya no vigila la conexión. El código de vinculación se usa solo en el
+  primer intento. Código: \texttt{en\_vivo.py:252} y \texttt{:303}, \texttt{foto\_telefono.py:41} y
+  \texttt{:62}.}\label{fig:conexion}
+\end{figure}

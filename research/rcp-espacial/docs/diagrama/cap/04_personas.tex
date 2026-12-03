@@ -1,0 +1,808 @@
+\chapter{Las personas y el aviso}\label{cap:personas}
+\input{gen/cifras_cap4}
+
+Hasta aquí el sistema arma el mundo de una pieza a partir de fotos, y las personas que aparecen en ellas son
+una clase más de Mask2Former. Este capítulo describe el cambio que se decidió el 25-11-2026 y que se aprobó
+el 26-11. El mundo físico se arma sin personas. Las personas se siguen aparte, en vivo, como gemelos
+digitales con su posición y sus signos vitales. Con ambas cosas, un generador de problemas decide qué
+pedirle a cada colaborador que está cerca y a quién avisar, como ya avisa NOVA. El sistema no llama a los
+servicios de emergencia: está pensado para actuar en el momento con los colaboradores que hay en el
+lugar (decisión de diseño del 26-11).
+
+La versión que se presenta el 7 de diciembre es más sencilla que la final, pero tiene la misma idea. La
+especificación está en \texttt{docs/diseno\_personas\_aviso.md}. El recorte de las personas, el monitor y el
+generador ya tienen código (\texttt{kaggle\_modelos.py}, \texttt{personas.py} y \texttt{aviso.py}) y se
+probaron con datos simulados. El reloj, la cámara en vivo y los canales del aviso todavía son diseño o plan.
+Cada bloque dice en qué estado está.
+
+\section{Por qué separar el mundo de las personas}\label{sec:separar}
+
+El mundo y las personas cambian a ritmos muy distintos. Un muro, el piso o una mesa siguen en su lugar
+durante toda la ronda, así que basta medirlos una vez con fotos. Una persona, en cambio, se mueve, se sienta
+o se cae en segundos, y sus signos vitales cambian de un segundo a otro. Si las personas quedan dentro del
+mapa del mundo, el mapa guarda a alguien donde ya no está. Si el mundo se recalcula cada vez que alguien se
+mueve, no alcanza el tiempo. Por eso se separan en dos capas con dos velocidades: el mundo, lento y por
+fotos, y las personas, rápidas y en vivo.
+
+Es la misma separación que usan los planos de NOVA Station Earth+ (libro 3, lámina NS-S04). Su lazo
+rápido corre a 30~Hz: YOLO-pose da 17 puntos por persona y ByteTrack les mantiene la identidad, paciente u
+operador. Su lazo de escena corre a 1~Hz o menos, con Mask2Former y MoGe-2, y la escala de MoGe-2 se ancla
+a la cámara de profundidad de la estación. La regla de esos planos vale también aquí: el carril de las
+personas nunca espera al de la escena. En la literatura que ya juntamos para el orquestador, los grafos de
+escena dinámicos hacen lo mismo. Las personas son nodos que cambian rápido, y lo fijo se consolida aparte
+(3D Dynamic Scene Graphs, 2020; Khronos, 2024).
+
+\paragraph{Las etiquetas de estado.} Los planos de NOVA Station marcan cada bloque con uno de cinco
+estados, y este capítulo usa los mismos:
+\begin{itemize}
+  \item \est{EN USO}: corre hoy con datos reales.
+  \item \est{MEDIDO}: hay una medición real que lo respalda.
+  \item \est{SIMULADO}: tiene código y se probó en simulación o con una escena sintética.
+  \item \est{DISEÑO}: está definido, pero no tiene código todavía.
+  \item \est{PLAN}: queda para una etapa siguiente.
+\end{itemize}
+En los diagramas, la línea discontinua marca lo que todavía es propuesta y no tiene código, igual que en los
+capítulos anteriores. La \cref{fig:arquitectura}, en el \cref{cap:recorrido}, muestra las dos capas y
+dónde se juntan.
+
+
+\section{El mundo sin personas}\label{sec:recorte}
+
+\subsection{El orden nuevo de las redes}
+
+En la vuelta del 25-11 las dos redes corrieron por separado sobre la foto entera (\cref{cap:redes}). Desde
+el 26-11, \texttt{kaggle\_modelos.py} corre Mask2Former primero, y su máscara de la clase \emph{person}
+decide qué ve MoGe-2 (función \texttt{recortar\_personas}) \est{SIMULADO}:
+\begin{enumerate}
+  \item La máscara se agranda 8~píxeles a lo alto y 6 a lo ancho en la foto de 768×1024. Equivale a unos
+    3~píxeles a la resolución con que la ve Mask2Former, 384×384; a lo alto son más porque la foto se
+    achata más en vertical (\cref{sec:mask}). El margen evita que el borde de una persona, como el pelo o
+    una mano, se cuele en el mundo.
+  \item La máscara agrandada se rellena de gris parejo (127, 127, 127) y MoGe-2 recibe esa foto, con el
+    mismo encuadre y el mismo campo de visión.
+  \item Los puntos que caen dentro de la máscara se quitan de los válidos después de MoGe-2, aunque la red
+    les haya puesto una profundidad. En la grilla, esas celdas quedan desconocidas y nunca libres, porque
+    nadie vio el piso que hay detrás de la persona.
+  \item Si la segmentación falla, la foto pasa entera y el kernel lo anota como error.
+\end{enumerate}
+Los tests de \texttt{tests/test\_recorte.py} comprueban el margen, el relleno y que nada fuera de la máscara
+cambie, con imágenes sintéticas. Falta correrlo en Kaggle sobre una foto con una persona.
+
+\paragraph{Gris o Telea: la prueba.} El gris es reproducible y no cuesta nada, pero es un borde
+artificial que MoGe-2 nunca vio al entrenar, y podría cambiar la profundidad o la escala incluso lejos del
+hueco. La alternativa era rellenar el hueco con un algoritmo clásico (el de Telea, de OpenCV), que inventa
+una continuación del fondo sin usar redes. La prueba (\texttt{experimentos/prueba\_relleno.py}) pegó
+siluetas sintéticas de una persona de pie y otra acostada, de tres tamaños, sobre las \TresRelFotos{}
+fotos de la vuelta del 25-11 que vieron bien el piso, y comparó cada relleno con la foto sin hueco, que
+hace de verdad. Los umbrales se fijaron antes, en la ronda con Astra del 25-11; son de ingeniería y no
+están validados con medidas. Un caso pasa si cumple los cinco:
+\begin{itemize}
+  \item el percentil 95 del cambio de profundidad, lejos del hueco, no pasa de 5~cm, y en el anillo de
+    16~píxeles alrededor no pasa de 10~cm;
+  \item la escala no se mueve más de 2~\%;
+  \item el piso no gira más de 2°;
+  \item la altura de la cámara no cambia más de 5~cm.
+\end{itemize}
+
+\paragraph{Recortar antes de MoGe-2 no pasó la prueba.} El gris pasó \TresRelGrisPasa{} de
+\TresRelCasos{} casos, y Telea, \TresRelTeleaPasa. Todos los que pasaron tienen siluetas chicas, de un
+\TresRelChicoPct~\% de la foto, y ni siquiera ahí pasaron todos: el gris, \TresRelGrisChico{} de
+\TresRelCasosChico, y Telea, \TresRelTeleaChico{} de \TresRelCasosChico. Con siluetas de entre el
+\TresRelGrandeMin{} y el \TresRelGrandeMax~\% de la foto no pasó ninguno de los \TresRelCasosGrande{}
+casos de cada relleno. Con gris, en \TresRelRestoGrisFallan{} de esos \TresRelCasosGrande{} casos el resto
+de la sala se corrió más de 5~cm (percentil 95), hasta \TresRelRestoGrisMax~cm, y el piso llegó a girar
+\TresRelGiroGrisMax°. La foto que termina en \TresRelFotoMala, la de la ventana y sin piso libre, falla en
+todos los casos, incluso con la silueta más chica. Fueron \TresRelInferencias{} inferencias en CPU, con
+una mediana de \TresRelSegMed~s cada una.
+
+La prueba tiene límites. Las siluetas son sintéticas. El margen fue de 4×3~píxeles, contra los 8×6 del
+kernel. Son solo \TresRelFotos{} fotos. No hay control de ruido, porque la foto limpia no se recomprimió,
+así que no se sabe qué parte de la diferencia viene solo de la compresión. Y mide los puntos en el marco de
+la cámara, no el estado del mundo.
+
+\paragraph{La segunda prueba no decide el orden.} Agregó el control de ruido, con la foto limpia en JPEG de
+calidad 80, y el caso que faltaba: una persona real, recortada de otra foto con Mask2Former, pegada de pie y
+acostada en tres tamaños sobre las fotos \TresRelDosFotosLista{} de la vuelta, con la huella de
+8×6~píxeles del kernel. Compara tres variantes con el objetivo, que es la foto limpia sin ver lo que tapa
+la persona: gris y Telea antes de MoGe-2, y «después», donde MoGe-2 ve a la persona y su huella se borra al
+final. Esta vez mide sobre el estado del mundo, con el mismo núcleo que usa el sistema. Fueron
+\TresRelDosInferencias{} inferencias en CPU, con una mediana de \TresRelDosSegMed~s.
+
+La regla, fijada antes con Astra, era descartar la variante que proponga una zona de RCP sobre algo
+ocupado. Ninguna lo hizo (\TresRelDosInvadidas{} zonas invadidas), pero eso no prueba nada: de las
+\TresRelDosFotos{} fotos, solo la \TresRelDosFotoZona{} tenía una zona en la foto limpia, y basta con no
+ver detrás de la persona para perderla, en los \TresRelDosZonaCasos{} casos. Lo que sí separa a las
+variantes es el piso. Con el piso aceptado como fiable, el plano giró más de 5° en \TresRelDosGiroGris{}
+de los \TresRelDosCasos{} casos con gris, en \TresRelDosGiroTelea{} con Telea y en
+\TresRelDosGiroDespues{} con «después», y la altura de la cámara se corrió hasta \TresRelDosAltGris,
+\TresRelDosAltTelea{} y \TresRelDosAltDespues~cm. Cuando la persona acostada tapa casi todo el piso de la
+foto~4, el núcleo rechaza el plano y se abstiene (\TresRelDosAbstGris{} casos con gris), que es lo que debe
+hacer. El piso que sale libre sobre algo ocupado tiene una mediana de \TresRelDosFlGris~m² con gris,
+\TresRelDosFlTelea{} con Telea y \TresRelDosFlDespues{} con «después», pero el control de ruido ya llega a
+\TresRelDosRuidoMax~m²: esas diferencias están cerca del ruido.
+
+Nada favorece recortar después: es la variante que más corre la altura. Pero la prueba la castiga de más,
+porque la persona pegada no tiene el tamaño que tendría en ese lugar de la sala, y solo en «después» MoGe-2
+la ve y puede usarla para la escala. Por eso \texttt{kaggle\_modelos.py} sigue rellenando de gris antes de
+MoGe-2, y el orden lo deciden los tríos de la captura nueva, con una persona real de su tamaño real
+(\cref{sec:mundo-datos}). En los dos órdenes, lo que queda dentro de la máscara se borra del mundo.
+
+\paragraph{Separar a una persona de otra.} La clase \emph{person} de ADE20K es semántica: dos personas que
+se tocan, como un rescatador arrodillado junto al paciente, salen como una sola mancha. Para limpiar el
+mundo eso basta, porque se borra todo lo que sea persona. Separarlas sirve después, en vivo, para seguir a
+cada una con su identidad. Para eso hace falta un modelo de instancias. Ojo con la licencia: según el libro
+3 de NOVA Station, los pesos COCO de Mask2Former son CC BY-NC 4.0, solo para evaluación.
+
+\subsection{La huella del paciente}\label{sec:huella}
+
+Esta corrección es del orden anterior de las redes, cuando MoGe-2 todavía veía a la persona. Si el paciente
+estaba acostado en el piso, el núcleo marcaba como libres las celdas que ocupa su cuerpo. Lo hacía para que
+su propia zona de RCP pudiera incluir el lugar donde está acostado. El efecto lateral era que ese piso, que
+nadie vio, salía como libre en el mapa, en la página del PC y en los metros cuadrados de piso libre.
+
+El arreglo separa las dos cosas en \texttt{estado\_mundo.py} y en \texttt{nube\_estado.py}. Las celdas de
+una persona nunca son libres. El piso que tapa el paciente se guarda aparte, como su \emph{huella}, y solo
+la búsqueda de su propia zona la suma a lo libre. Así sigue saliendo «hazle la RCP ahí mismo» cuando hay
+espacio.
+
+La \cref{fig:huella} lo muestra con una escena sintética. Sale de un test nuevo, el que comprueba que el
+piso bajo el paciente no es libre pero sirve para su zona (en \texttt{tests/\allowbreak test\_geometria.py}): una persona de 0,5 por 1,7~m acostada en el piso despejado, vista por una cámara a \CuatroAltCam~m. El núcleo encuentra
+\CuatroLibre~m² de piso libre visto y una huella de \CuatroHuella~m². Con la regla anterior, esos
+\CuatroAntes~m² se habrían sumado al piso libre sin que nadie los viera. La zona~1, de
+\CuatroZonaLargo×\CuatroZonaAncho~m, queda a \CuatroZonaDist~m del torso visible del paciente y toma parte
+de la huella. La instrucción que sale es \enquote{\texttt{\CuatroInstr}}. Las tablas y la figura de los
+capítulos 2 y 3 no cambian, porque ninguna foto de la vuelta tiene personas.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\linewidth]{gen/fig_huella.png}
+\caption[La huella del paciente en la grilla]{La grilla de 5~cm de la escena sintética, vista desde
+  arriba. El paciente está acostado en el piso (línea punteada, la caja real). Su huella, rayada, no es
+  libre, pero la zona~1 (discontinua) puede usarla. Detrás del cuerpo queda una sombra gris: piso que la
+  cámara no ve y que por eso es desconocido. La cruz marca el torso que ve la cámara. Generada por
+  \texttt{gen\_cap4.py} con el núcleo real.}\label{fig:huella}
+\end{figure}
+
+\paragraph{Con el recorte, la huella cambia de origen.} MoGe-2 ya no ve a la persona, así que el núcleo
+tampoco la encuentra en la foto: dice que las personas se sacaron del mapa y se siguen aparte. El piso bajo
+el cuerpo queda desconocido, que es lo correcto, pero la zona de RCP alrededor del paciente tendrá que
+buscarse con la posición de su gemelo \est{DISEÑO}. Esa posición tiene su propio error. Si se proyecta al
+piso un torso que está a 0,15~m de altura, a 3~m de una cámara puesta a 1,5~m, el punto queda corrido unos
+33~cm, más de seis celdas. Por eso la altura del cuerpo entra en la cuenta como un intervalo, y su error
+pasa a la incertidumbre de la posición.
+
+\section{Los mensajes del reloj y de la cámara}\label{sec:mensajes}
+
+Cada persona lleva un reloj que mide su pulso y su saturación. Para no inventar un formato, la v0 usa el
+contrato de datos de NOVA (\texttt{nova/nave/estacion/CONTRATO.md}, versión 1). Es JSON en una línea, de
+1~KB como máximo, que llega por USB serie o por UDP al puerto 50050. Todo mensaje lleva la versión, el
+tipo, la estación que lo manda y la hora en milisegundos. El campo \texttt{trip} dice de quién es la
+medición; aquí son personas, \texttt{P1}, \texttt{P2}, y así. La \cref{tab:mensajes} resume los tipos que se
+usan, con los dos agregados que propone este diseño y que hay que acordar con el equipo de NOVA.
+
+\begin{table}[htbp]
+\centering
+\caption{Los mensajes de los gemelos. Los dos últimos son agregados propuestos al contrato de NOVA.}
+\label{tab:mensajes}
+\small
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X l@{}}
+\toprule
+\textbf{Tipo} & \textbf{Qué lleva} & \textbf{Estado}\\
+\midrule
+\texttt{medicion} & Un valor: sensor, valor, unidad y calidad de 0 a 1 (contacto, movimiento, señal). El
+  pulso se acepta entre 20 y 250~lpm. & \est{EN USO} en NOVA\\
+\texttt{evento} & Algo que pasó: inicio o fin de medición, sin contacto, movimiento, error del sensor,
+  persona identificada. & \est{EN USO} en NOVA\\
+\texttt{latido} & La estación sigue viva; cada 5~s. Si calla 15~s, se avisa la desconexión. &
+  \est{EN USO} en NOVA\\
+evento \texttt{perdida\_pulso} & El reloj perdió el pulso con buen contacto, con su calidad. &
+  \est{SIMULADO}\\
+\texttt{posicion} & Dónde está la persona en el marco del piso, con su incertidumbre, de dónde sale
+  (video, UWB, manual o simulado) y su postura. & \est{SIMULADO}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Por qué hace falta el evento de pérdida de pulso.} El contrato acepta el pulso entre 20 y
+250~lpm, y el monitor de NOVA descarta lo que cae fuera de ese rango sin alertar
+(\texttt{MonitorSalud.cpp}, función \texttt{plausible}). Un pulso 0 nunca llegaría como alarma: el monitor
+solo notaría, 120~s después de la última lectura válida, que el sensor dejó de reportar. Por eso el reloj
+tiene que avisar la pérdida de pulso como evento.
+
+\paragraph{El reloj no sabe dónde está.} La app de NOVA lee el reloj por dos caminos
+(\texttt{conectar-\allowbreak reloj.tsx}): Health Connect, que no es en vivo, y la difusión del pulso por Bluetooth, que
+traen Huawei, Garmin, Amazfit y algunos Xiaomi, pero no Galaxy Watch ni Fitbit. Ninguno de los dos da la
+posición. La posición sale de la cámara, que sigue a cada persona, y el reloj se une a esa persona al
+iniciar sesión con NFC o QR, como en la tablet de NOVA Station. La otra opción son anclas UWB en la pieza,
+que miden la posición del reloj por radio \est{PLAN}. Tres mensajes de ejemplo:
+
+\medskip
+\noindent\begin{minipage}{\linewidth}
+\hspace*{0.5cm}\begin{minipage}{0.93\linewidth}
+\footnotesize\ttfamily
+\{"v":1,"tipo":"medicion","est":"reloj-1","t":1764160000000,"trip":"P1",\\
+\hspace*{1ex}"sensor":"pulso","valor":44,"unidad":"lpm","calidad":0.93\}\\[3pt]
+\{"v":1,"tipo":"evento","est":"reloj-1","t":1764160011000,"trip":"P1",\\
+\hspace*{1ex}"evento":"perdida\_pulso","calidad":0.9\}\\[3pt]
+\{"v":1,"tipo":"posicion","est":"camara-1","t":1764160011200,"trip":"P1",\\
+\hspace*{1ex}"pos":[1.2,2.4,0.0],"marco":"piso","fuente":"video","incert\_m":0.3,\\
+\hspace*{1ex}"postura":"acostado"\}
+\end{minipage}
+\end{minipage}
+
+\medskip
+\section{El monitor}\label{sec:monitor}
+
+El monitor sigue las reglas de MonitorSalud, el componente de F~Prime que ya vigila a la tripulación en
+NOVA (\texttt{nova/nave/vuelo/Nova/Components/MonitorSalud}). En NOVA están \est{EN USO}. Aquí están
+copiadas en \texttt{personas.py} (la clase \texttt{Monitor}) y se probaron con mensajes simulados
+\est{SIMULADO}:
+\begin{itemize}
+  \item Lo que cae fuera del rango del contrato se descarta.
+  \item Una lectura con calidad menor que 0,5 (mal contacto o mucho movimiento) no se usa para alertar.
+  \item Cada lectura se clasifica en normal, atención o aviso con los umbrales de la \cref{tab:umbrales}.
+  \item Subir de nivel es inmediato. Bajar exige que el nivel menor se mantenga 10~s seguidos.
+  \item Un sensor que había reportado y calla 120~s pasa a «sin dato».
+\end{itemize}
+A esas reglas se suma una sola cosa: el evento \texttt{perdida\_pulso} con calidad de 0,5 o más pasa al
+gemelo a \emph{sospecha de paro} al instante, y ninguna lectura posterior lo saca de ahí. La
+\cref{fig:monitor} muestra el recorrido de un mensaje, y la \cref{tab:ej-monitor}, en la
+\cref{sec:ejemplo-aviso}, lo que hace el monitor con un pulso que cae.
+
+En NOVA, el protocolo de paro cardíaco avisa a la Tierra «siempre, de inmediato»
+(\texttt{protocolos.json}). Aquí el aviso también sale al instante, pero a quienes pueden actuar en el
+momento: el evento a NOVA y la difusión por Notife a los colaboradores. Las compresiones, en cambio, no parten solo de un sensor: el primer paso de la guía de NOVA es
+preguntar si la persona no responde y no respira con normalidad. Un reloj suelto o una persona dormida
+pueden parecer un paro, así que la instrucción para quien va a comprimir empieza por esa pregunta. Si la
+respuesta es sí, sigue con el metrónomo a 110 por minuto, como NOVA.
+
+\begin{table}[htbp]
+\centering
+\caption[Umbrales de partida del monitor]{Umbrales de partida del monitor, de \texttt{umbrales.md} de
+  NOVA. Son valores de prototipo: en NOVA cada fila figura como pendiente de verificar con su fuente, y una
+  versión real la tiene que validar un médico.}\label{tab:umbrales}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Signo} & \textbf{Atención} & \textbf{Aviso}\\
+\midrule
+Pulso (lpm) & $\geq 110$ o $\leq 45$ & $\geq 140$ o $\leq 35$\\
+SpO$_2$ (\%) & $< 94$ & $< 90$\\
+Frecuencia respiratoria (rpm) & $\geq 24$ o $\leq 10$ & $\geq 30$ o $\leq 8$\\
+Temperatura (°C) & $\geq 38{,}0$ o $\leq 35{,}5$ & $\geq 39{,}5$ o $\leq 35{,}0$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[p]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    node distance=6mm]
+  \node[extremo] (m0) {Llega un mensaje de la persona P};
+  \node[decision, below=of m0] (d0) {¿Pérdida\\de pulso?};
+  \node[decision, below=8mm of d0] (d1) {¿Dentro\\del rango?};
+  \node[decision, below=8mm of d1] (d2) {¿Calidad\\$\geq 0{,}5$?};
+  \node[proceso=4.2cm, below=8mm of d2] (p1) {Clasifica con los umbrales: normal, atención o aviso};
+  \node[decision, below=of p1] (d3) {¿Baja\\de nivel?};
+  \node[decision, below=8mm of d3] (d4) {¿10~s seguidos\\más abajo?};
+  \node[proceso=3.2cm, below=8mm of d4] (mm) {Se mantiene en el nivel anterior};
+  \node[proceso=4.4cm, right=1.3cm of d0] (mp) {Si su calidad es de 0,5 o más, P pasa a sospecha de paro:
+    aviso al instante y la pregunta a quien está cerca};
+  \node[proceso=4.4cm, right=1.3cm of d1] (md) {Se descarta, aunque sea un pulso 0};
+  \node[proceso=4.4cm, right=1.3cm of d2] (mc) {No se usa para alertar};
+  \node[proceso=4.4cm, right=1.3cm of d3] (ms) {Toma el nivel medido al instante; si sube a atención o
+    aviso, alerta};
+  \node[proceso=4.4cm, right=1.3cm of d4] (mb) {Baja de nivel y avisa la vuelta a lo normal};
+  \node[proceso=3.6cm, left=1.2cm of d2] (w) {Aparte, en cada revisión: un sensor que reportó y calla
+    120~s pasa a «sin dato»};
+  \draw[linea] (m0) -- (d0);
+  \draw[linea] (d0) -- node[rotulo, right] {no} (d1);
+  \draw[linea] (d0) -- node[rotulo, above] {sí} (mp);
+  \draw[linea] (d1) -- node[rotulo, right] {sí} (d2);
+  \draw[linea] (d1) -- node[rotulo, above] {no} (md);
+  \draw[linea] (d2) -- node[rotulo, right] {sí} (p1);
+  \draw[linea] (d2) -- node[rotulo, above] {no} (mc);
+  \draw[linea] (p1) -- (d3);
+  \draw[linea] (d3) -- node[rotulo, above] {no} (ms);
+  \draw[linea] (d3) -- node[rotulo, right] {sí} (d4);
+  \draw[linea] (d4) -- node[rotulo, above] {sí} (mb);
+  \draw[linea] (d4) -- node[rotulo, right] {no} (mm);
+\end{tikzpicture}
+\caption[El monitor, mensaje por mensaje]{El monitor, mensaje por mensaje (\texttt{personas.Monitor}).
+  Todo es de MonitorSalud de NOVA salvo el primer rombo, el evento de pérdida de pulso, que agrega este
+  diseño y hay que acordar con NOVA. El bloque de la izquierda corre aparte, cada vez que la central revisa
+  a los gemelos.}\label{fig:monitor}
+\end{figure}
+
+\section{El generador de problemas}\label{sec:generador}
+
+\subsection{Cómo lo hace ContextMatters}
+
+El generador sigue la estructura de ContextMatters (Musumeci y otros, \enquote{Context Matters! Relaxing
+Goals with LLMs for Feasible 3D Scene Planning}, arXiv 2506.15828, versión 3 de marzo de 2026). El paper
+junta un LLM con un planificador clásico. El LLM traduce la escena y la meta a PDDL, el lenguaje de los
+planificadores, y un planificador simbólico busca el plan. Cuando la meta no se puede cumplir en esa
+escena, el LLM propone otra parecida que sí se puede. La \cref{fig:contextmatters} dibuja su algoritmo 1:
+
+\begin{enumerate}
+  \item Con la meta en lenguaje natural y el grafo 3D de la escena, el LLM escribe el dominio PDDL una sola
+    vez: qué objetos existen, qué hechos pueden ser ciertos y qué acciones los cambian.
+  \item \emph{Generación del problema}: el LLM escribe el problema $P_{i,k}$, es decir, los objetos de
+    esta escena, lo que es cierto al empezar y la meta.
+  \item El planificador simbólico busca un plan. Si no lo encuentra, VAL, el validador de PDDL, revisa el
+    problema y el LLM lo corrige con ese reporte, en un lazo interno.
+  \item Si hay plan, se comprueba que cada acción apunte a objetos que existen en el grafo (\emph{grounding}).
+    Si calza, el plan sale.
+  \item Si no calza, la meta se desplaza a objetos que cumplen la misma función y después se relaja,
+    quitando primero la restricción menos importante. Con la meta nueva se vuelve al paso 2.
+\end{enumerate}
+
+Dos cifras del paper deciden cómo lo usamos. La primera es que generar el dominio con el LLM casi no
+aporta. En su tabla~I, el éxito con planificación y grounding es de 91,73~\% generando el dominio y de
+91,54~\% con un dominio fijo, y con el dominio fijo planifica en 9,94~s en promedio en vez de 19,0~s. La
+línea base más fuerte que comparan, DELTA, llega a 39,28~\%. La segunda es que es lento: en su tabla~II, la
+inferencia del LLM tarda entre 33 y 217~s por tarea, según el tipo de tarea, con GPT-4o. En un paro
+cardíaco cada segundo cuenta, así que el plan no puede esperar al LLM.
+
+\begin{figure}[p]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    node distance=5mm]
+  \node[datos=5.6cm] (k0) {Meta $G_0$ en lenguaje natural, grafo 3D de la escena, base de conocimiento y
+    acciones};
+  \node[proceso=5.6cm, below=of k0] (k1) {LLM: escribe el dominio PDDL, una sola vez};
+  \node[proceso=5.6cm, below=of k1] (k2) {LLM, generación del problema: escribe $P_{i,k}$ con los
+    objetos del grafo y la meta};
+  \node[proceso=5.6cm, below=of k2] (k3) {Planificador simbólico};
+  \node[decision, below=of k3] (kd1) {¿Hay plan?};
+  \node[proceso=3.8cm, right=1.2cm of kd1] (kv) {VAL revisa el problema y el LLM lo corrige con ese
+    reporte};
+  \node[decision, below=8mm of kd1] (kd2) {¿Calza con\\el grafo?};
+  \node[extremo, below=8mm of kd2] (kf) {Plan ejecutable};
+  \node[proceso=3.8cm, left=1.2cm of kd2] (ks) {LLM: desplaza la meta a objetos que cumplen la misma
+    función};
+  \node[proceso=3.8cm, above=of ks] (kr) {LLM: relaja la meta, quitando primero lo menos importante};
+  \draw[linea] (k0) -- (k1);
+  \draw[linea] (k1) -- (k2);
+  \draw[linea] (k2) -- (k3);
+  \draw[linea] (k3) -- (kd1);
+  \draw[linea] (kd1) -- node[rotulo, above] {no} (kv);
+  \draw[linea] (kv.north) |- (k3.east);
+  \draw[linea] (kd1) -- node[rotulo, right] {sí} (kd2);
+  \draw[linea] (kd2) -- node[rotulo, right] {sí} (kf);
+  \draw[linea] (kd2) -- node[rotulo, above] {no} (ks);
+  \draw[linea] (ks) -- (kr);
+  \draw[linea] (kr.north) |- (k2.west) node[rotulo, pos=0.25, left] {$i,k+1$};
+\end{tikzpicture}
+\caption[El algoritmo de ContextMatters]{El algoritmo 1 de ContextMatters. Cinco pasos los hace un LLM; el
+  planificador, VAL y el grounding son código clásico. Fuente: arXiv 2506.15828, sección III.}
+\label{fig:contextmatters}
+\end{figure}
+
+\subsection{La versión del 7 de diciembre}
+
+La v0 conserva la estructura de ContextMatters, pero el generador es código y no un LLM
+(\texttt{aviso.py}, función \texttt{planificar}) \est{SIMULADO}. Tarda milisegundos y no toma ninguna
+decisión clínica, igual que NOVA, donde un modelo de lenguaje no decide nada en una emergencia. El dominio
+es fijo y está escrito a mano (\cref{fig:dominio}). La \cref{fig:v0} muestra el recorrido:
+
+\begin{description}[leftmargin=0pt,itemsep=4pt]
+  \item[Entradas.] El estado del mundo (superficies y objetos, que sirven de referencia), los gemelos, la
+    posición del DEA si se conoce (NOVA Station lleva uno en un soporte con sensor de extracción) y el
+    evento.
+  \item[El problema.] Los objetos son el paciente, los colaboradores con posición fresca y el DEA. Los hechos
+    son dónde está cada uno, y como comentario va qué tan lejos queda cada uno del paciente.
+  \item[La meta.] Se parte por $G_0$: comprimir al paciente y traer el DEA.
+  \item[Resolver.] Se asignan los roles para que la primera compresión llegue lo antes posible y, entre
+    las asignaciones que empatan en eso, para que el DEA llegue antes. Se camina a \CuatroVel~m/s y tomar
+    el DEA cuesta \CuatroTomarDea~s más. Como son pocas personas, se prueban todas las asignaciones. Los
+    roles son tres: comprime, trae el DEA y releva, que se prepara para turnarse en las compresiones. Con
+    un solo colaborador, comprime y no hay más roles.
+  \item[Comprobar.] Cada rol tiene que apuntar a una persona que existe, que no es el paciente y que tiene
+    una posición de menos de \CuatroFrescura~s. Es el grounding de ContextMatters. Al paciente le basta una
+    posición de menos de \CuatroFrescuraPaciente~s, porque casi no se mueve y la cámara lo pierde cuando
+    alguien se arrodilla a su lado; es un valor de partida, sin medir.
+  \item[Relajar.] Si algo no calza, la meta baja un escalón (\cref{tab:relajar}) y se vuelve a generar el
+    problema.
+  \item[El lugar.] Si el paciente está en el piso firme, se comprime ahí mismo. Si está en una cama o un
+    sofá, la instrucción pide bajarlo al piso entre dos cuando llegue ayuda, sin demorar las compresiones.
+  \item[Plan de contingencia.] Mientras todos están bien, el plan se recalcula con cada cambio del mundo
+    o de las personas. En el paro no se planifica desde cero: solo se vuelve a comprobar el plan con las
+    posiciones de ese momento \est{DISEÑO}.
+\end{description}
+
+\begin{table}[htbp]
+\centering
+\caption[La escalera de relajación de la v0]{La escalera de relajación de la v0, como está en
+  \texttt{aviso.py}: si una meta no calza, se baja un escalón. En todas salen el mensaje de Notife a todos
+  los colaboradores, el aviso a los contactos y el evento \texttt{sospecha\_paro} a NOVA.}\label{tab:relajar}
+\small
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Meta} & \textbf{Se puede cuando} & \textbf{Qué se pide}\\
+\midrule
+$G_0$ & El paciente está ubicado, hay dos o más colaboradores ubicados y se sabe dónde está el DEA. &
+  Compresiones y DEA.\\
+$G_1$ & El paciente está ubicado y hay al menos un colaborador ubicado: falta el DEA o falta un segundo
+  colaborador. & Compresiones. Si hay otro, se prepara para relevar; con uno solo, comprime y no hay más
+  roles.\\
+$G_2$ & El paciente está ubicado, pero ningún colaborador. & Aviso general por voz y por Notife a los
+  colaboradores.\\
+$G_3$ & No se sabe dónde está el paciente. & Aviso general: «busquen a P1».\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[p]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    node distance=5mm]
+  \node[datos=5.6cm] (v0) {Estado del mundo, gemelos, DEA y evento};
+  \node[proceso=5.6cm, below=of v0] (v1) {Genera el problema en código: paciente, colaboradores con posición
+    fresca y DEA, con las distancias al paciente};
+  \node[proceso=5.6cm, below=of v1] (v2) {Toma la meta $G_i$; parte en $G_0$: compresiones y DEA};
+  \node[proceso=5.6cm, below=of v2] (v3) {Resuelve: prueba todas las asignaciones de roles; primero, el
+    menor tiempo hasta la primera compresión; después, hasta el DEA};
+  \node[decision, below=of v3] (vd) {¿Calza con\\las personas?};
+  \node[proceso=3.6cm, right=1.2cm of vd] (vr) {Relaja un escalón:
+    $G_0\to G_1\to G_2\to G_3$};
+  \node[datos=5.6cm, below=8mm of vd] (vp) {Plan: roles, instrucciones y avisos};
+  \node[decision, below=of vp] (vt) {¿Sospecha\\de paro?};
+  \node[proceso=3.6cm, densely dashed, left=1.2cm of vt] (vn) {Se recalcula con cada cambio del mundo o
+    de las personas};
+  \node[proceso=5.6cm, densely dashed, below=8mm of vt] (vc) {Vuelve a comprobar el plan con las
+    posiciones de este momento};
+  \node[extremo, below=of vc] (ve) {Avisos (Notife, contactos, NOVA y voz) e instrucciones con rol a cada
+    colaborador};
+  \draw[linea] (v0) -- (v1);
+  \draw[linea] (v1) -- (v2);
+  \draw[linea] (v2) -- (v3);
+  \draw[linea] (v3) -- (vd);
+  \draw[linea] (vd) -- node[rotulo, above] {no} (vr);
+  \draw[linea] (vr.north) |- (v2.east);
+  \draw[linea] (vd) -- node[rotulo, right] {sí} (vp);
+  \draw[linea] (vp) -- (vt);
+  \draw[linea, densely dashed] (vt) -- node[rotulo, above] {no} (vn);
+  \draw[linea, densely dashed] (vn.north) |- (v1.west);
+  \draw[linea, densely dashed] (vt) -- node[rotulo, right] {sí} (vc);
+  \draw[linea, densely dashed] (vc) -- (ve);
+\end{tikzpicture}
+\caption[El generador de problemas de la v0]{El generador de problemas de la v0, en código y sin LLM
+  (\texttt{aviso.planificar}). Tiene la forma de la \cref{fig:contextmatters}, pero el dominio es fijo.
+  Hoy se llama una vez, en el momento del evento; el plan de contingencia, hecho antes del paro, es lo
+  discontinuo.}\label{fig:v0}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}{\linewidth}
+\VerbatimInput[fontsize=\fontsize{6.8}{8.2}\selectfont, frame=lines, framesep=2mm]{gen/dominio_rcp.pddl}
+\end{minipage}
+\caption[El dominio PDDL fijo de la v0]{El dominio PDDL fijo de la v0, tal como está en
+  \texttt{aviso.DOMINIO\_PDDL}: personas y lugares, ocho hechos posibles y seis acciones. El tipo
+  \texttt{ayudante} es el colaborador. En la v0 no lo lee ningún planificador; sirve de contrato para cuando entre
+  uno.}\label{fig:dominio}
+\end{figure}
+
+\section{¿Hay que saber dónde están las personas avisadas?}\label{sec:quien}
+
+Depende de quién recibe el aviso. A quien está en la pieza o en el edificio y puede ayudar en minutos,
+sí, hay que ubicarlo. Su posición decide quién comprime y quién trae el DEA, como en el ejemplo de la
+\cref{sec:ejemplo-aviso}. También permite decirle a cada uno hacia dónde ir, no pedirle ayuda al propio
+paciente y comprobar después que llegó. Sin posición, lo único que queda es un aviso general, por voz y
+por Notife, que llega a todos sin decirle a nadie qué hacer. A NOVA, que recibe el evento, no hace falta
+ubicarla: lo que necesita es la ubicación del paciente y su estado. La \cref{tab:quien} lo resume.
+
+\begin{table}[htbp]
+\centering
+\caption{A quién hay que ubicar para avisarle.}\label{tab:quien}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.0cm} l
+    >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{2.8cm}@{}}
+\toprule
+\textbf{Quién} & \textbf{¿Su posición?} & \textbf{Para qué} & \textbf{Si no se sabe}\\
+\midrule
+Colaborador en la pieza o el edificio & Sí & Decidir quién comprime, quién trae el DEA y quién releva,
+  decirle hacia dónde ir y comprobar que llegó. & Aviso general por voz y por Notife.\\
+El propio paciente & Sí & No pedirle ayuda a quien está en paro, y saber adónde mandar a los demás. &
+  «Busquen a P1».\\
+Colaborador lejos & No & Notife le llega igual, con el lugar del paciente. & --\\
+Contactos, lejos & No & Reciben dónde está el paciente y su estado; saben que los colaboradores ya
+  actúan. & --\\
+NOVA y el médico remoto & No & Reciben el evento y el estado del gemelo. & --\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Los canales del aviso}\label{sec:canales}
+
+El 26-11 se decidieron dos cosas. La primera es que el sistema no llama a los servicios de emergencia:
+actúa en el momento con los colaboradores que hay en el lugar. La segunda es que el aviso a los
+colaboradores use la tecnología de Barbarita Lara, de Emercom:
+SIE, que hoy se conoce como Notife. La central manda el mensaje cifrado en un audio de alta frecuencia por
+la radio FM, y cada celular lo decodifica con el micrófono o con su radio interna, sin SIM, sin internet y
+sin red celular.\footnote{Notife, «La app que permite enviar mensajes en caso de catástrofe sin señal
+telefónica ni internet» (2018):
+\url{https://www.notife.com/app-que-permite-enviar-mensajes-en-caso-de-catastrofe-sin-senal-telefonica-ni-internet}.
+Barbarita Lara figura en la lista Innovators Under 35 del MIT:
+\url{https://www.innovatorsunder35.com/the-list/barbarita-lara/}.} Según una nota de InvestChile, el
+sistema todavía no estaba en uso en Chile y la integración con Samsung y Google aparecía como algo por
+venir.\footnote{InvestChile:
+\url{https://blog.investchile.gob.cl/2026/app-emergencias-dispositivos-samsung-google?hsLang=en}.} No hay
+una API pública conocida, así que hace falta un acuerdo con Emercom \est{PLAN}. En la v0 el canal es
+simulado: \texttt{aviso.py} arma el mensaje y lo deja registrado con destino \texttt{notife}.
+
+La \cref{fig:canales} separa los dos sentidos. Notife solo sirve de bajada: difunde a todos los que están
+al alcance de la radio, no puede mandarle una instrucción a una persona en particular, no confirma que el
+mensaje llegó y no sube datos. Por eso no reemplaza nada de la subida. Para elegir quién comprime y quién
+trae el DEA siguen haciendo falta las posiciones, y esas salen del reloj más la cámara, por la red local.
+Las instrucciones con nombre (\enquote{A: ve donde P1}) necesitan un canal que apunte a cada persona, como
+la pantalla o el parlante de la pieza, o su celular por la red local \est{DISEÑO}. Como no hay cifras
+públicas de la capacidad de Notife, la v0 limita el mensaje a \CuatroNotifeMax~caracteres, lo que cabe en un
+SMS, y le pide decir dónde y qué hacer.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    node distance=5mm]
+  \node[proceso=3.0cm, densely dashed] (r) at (0,0) {Reloj: pulso y eventos\\\est{DISEÑO}};
+  \node[proceso=3.0cm, densely dashed] (cam) at (4.4,0) {Cámara en vivo: posición y postura\\
+    \est{DISEÑO}};
+  \node[proceso=3.0cm] (cel) at (0,-2.2) {Celular o estación\\\est{EN USO} en NOVA};
+  \node[proceso=5.6cm] (c) at (2.2,-4.6) {Central en el PC: gemelos, monitor y orquestador\\
+    \est{SIMULADO}};
+  \node[proceso=3.4cm, densely dashed] (n) at (-2.6,-7.6) {Notife / SIE: mensaje cifrado en audio por la
+    radio FM, de hasta \CuatroNotifeMax~caracteres\\\est{PLAN}; en la v0, simulado};
+  \node[proceso=3.0cm, densely dashed] (t) at (2.2,-7.6) {Voz e instrucciones con rol: pantalla o
+    parlante de la sala\\\est{DISEÑO}};
+  \node[proceso=3.0cm, densely dashed] (nv) at (6.6,-7.6) {NOVA: evento \texttt{sospecha\_paro} por UDP
+    50050\\\est{DISEÑO}};
+  \node[extremo, densely dashed, text width=3.4cm] (todos) at (-2.6,-10.7) {Los celulares de todos los
+    colaboradores al alcance de la radio, sin SIM ni internet};
+  \node[rotulo, font=\footnotesize\itshape, anchor=west] at (-4.4,0.9) {Subida: datos de las personas};
+  \node[rotulo, font=\footnotesize\itshape, anchor=west] at (-4.4,-5.68) {Bajada: avisos};
+  \draw[black!40] (-4.4,-5.4) -- (8.4,-5.4);
+  \draw[linea, densely dashed] (r) -- node[rotulo, right, text width=3.2cm, align=left] {BLE: pulso en
+    vivo o Health Connect} (cel);
+  \draw[linea] (cel.south) -- (cel.south |- c.north) node[rotulo, pos=0.5, right, text width=3.4cm,
+    align=left] {red local: UDP 50050 con el contrato de NOVA, o \texttt{adb reverse}};
+  \draw[linea, densely dashed] (cam.south) -- (cam.south |- c.north);
+  \draw[linea, densely dashed] (c.south) -- ++(0,-9mm) -| (n.north);
+  \draw[linea, densely dashed] (c.south) -- (t.north);
+  \draw[linea, densely dashed] (c.south) -- ++(0,-9mm) -| (nv.north);
+  \draw[linea, densely dashed] (n) -- node[rotulo, right, text width=2.6cm, align=left] {un solo sentido,
+    a todos} (todos);
+\end{tikzpicture}
+\caption[Los canales del aviso]{Los canales del aviso. Arriba, la subida: los datos de cada persona llegan
+  a la central. Abajo, la bajada. Notife difunde a todos en un solo sentido: no apunta a una persona, no
+  confirma la entrega y no sube datos, así que las posiciones siguen saliendo del reloj y la cámara.
+  Línea discontinua: sin código todavía.}\label{fig:canales}
+\end{figure}
+
+\section{Un ejemplo con la foto 1}\label{sec:ejemplo-aviso}
+
+Esta sección corre el monitor y el generador tal como están en el repositorio, sobre el mundo real de la
+foto 1 de la vuelta del 25-11 (\texttt{estado\_del\_mundo.json}, con la cámara a \CuatroAltCamUno~m). Las
+personas son simuladas \est{SIMULADO}: la foto 1 no tiene a nadie, así que sus posiciones se ponen a mano y
+entran como mensajes \texttt{posicion} con fuente \texttt{simulado}. P1, el paciente, está acostado en
+\CuatroPpos; el colaborador A está en \CuatroApos, y el colaborador B, en \CuatroBpos. El DEA está en
+\CuatroDEApos, junto a la cámara. Todas las posiciones son del instante del evento, t~=~\CuatroTEvento~s.
+Las tablas, las cifras y los textos de esta sección los escribe \texttt{gen\_cap4.py}; ninguno está
+copiado a mano.
+
+\subsection{El monitor}
+
+La \cref{tab:ej-monitor} sigue el pulso de P1 hasta que el reloj lo pierde. A los 20~s el pulso llega a
+150 y el monitor sube a aviso de inmediato. A los 25~s vuelve a 80, pero el nivel no baja hasta que
+pasan 10~s seguidos con lecturas normales, a los 35~s. A los 40~s el reloj manda un pulso 0, que el
+contrato descarta, y el evento de pérdida de pulso, que pasa a P1 a sospecha de paro. La última fila
+muestra lo que pasaría sin el evento: el monitor recién lo notaría a los \CuatroSinDatoT~s, y lo llamaría
+«sin dato», no paro. El estado general de P1 incluso seguiría en «\CuatroSinDatoEstado», porque «sin
+dato» no levanta el estado; eso hay que revisarlo.
+
+\begin{table}[htbp]
+\centering
+\caption[El monitor con el pulso de P1]{Lo que devuelve \texttt{Monitor.procesar} con cada mensaje del
+  pulso de P1, generado por \texttt{gen\_cap4.py}. La última fila, en cursiva, es otra corrida del mismo
+  monitor sin el evento de pérdida de pulso.}\label{tab:ej-monitor}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}r >{\raggedright\arraybackslash}p{2.9cm}
+    >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{1.3cm}
+    >{\raggedright\arraybackslash}p{1.6cm}@{}}
+\toprule
+\textbf{t (s)} & \textbf{Llega} & \textbf{Devuelve el monitor} & \textbf{Nivel del pulso} &
+  \textbf{Estado de P1}\\
+\midrule
+\filasgen{gen/tab4_monitor.tex}
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{El problema y los roles}
+
+Con P1 en sospecha de paro, \texttt{aviso.planificar} genera el problema de la \cref{fig:problema}. Los
+objetos son P1, los dos colaboradores y el DEA, cada uno en su lugar; las distancias al paciente van como
+comentarios. Con dos colaboradores hay dos asignaciones (\cref{tab:asignaciones}). En la elegida, \CuatroComp{}
+comprime y llega a los \CuatroTComp~s, y \CuatroTrae{} trae el DEA, que llega a los \CuatroTDea~s. En la
+otra, la primera compresión llegaría a los \CuatroTCompOtra~s y el DEA a los \CuatroTDeaOtra~s. Gana la que
+empieza a comprimir antes, que es el criterio. La meta que
+queda es $\CuatroMeta$, sin relajar. La \cref{fig:ejemplo} lo dibuja sobre la grilla real de la foto.
+
+Las distancias son caminables: \texttt{caminos.py} las mide por el piso de la grilla, esquivando lo ocupado, y
+\texttt{aviso.py} las recibe en el parámetro \texttt{camino}. La posición simulada de A cae sobre la huella de una silla del
+mapa; como la posición del video tiene error, el camino de A parte desde la celda libre más cercana, a
+\CuatroASalidaCm~cm de su posición, y ese primer tramo se suma en recta. No quedan tramos en recta
+(\CuatroSinCamino{}). Para A, la recta al paciente mide \CuatroARecta~m y el camino, \CuatroACamino~m. En recta
+comprimiría \CuatroGanaRecta{}; caminando, comprime \CuatroComp{}, con \CuatroRectaComp~m en recta contra
+\CuatroCaminoComp~m por el piso. Para el DEA, que trae \CuatroTrae{}, la recta mediría \CuatroRectaDea~m y el
+camino mide \CuatroCaminoDea~m; el DEA llegaría a los \CuatroTRectaDea~s en recta y llega a los \CuatroTDea~s.
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}{0.9\linewidth}
+\VerbatimInput[fontsize=\footnotesize, frame=lines, framesep=2mm]{gen/problema_p1.pddl}
+\end{minipage}
+\caption[El problema PDDL que genera la v0]{El problema PDDL que genera \texttt{aviso.generar\_problema}
+  para el ejemplo, con la meta $\CuatroMeta$. Usa el dominio de la \cref{fig:dominio}.}\label{fig:problema}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption[Las dos asignaciones del ejemplo]{Las dos asignaciones del ejemplo, caminando a \CuatroVel~m/s y
+  con \CuatroTomarDea~s para tomar el DEA. El camino del DEA va de quien lo trae al DEA y del DEA al
+  paciente.}\label{tab:asignaciones}
+\small
+\begin{tabular}{@{}l l l l l@{}}
+\toprule
+\textbf{Asignación} & \textbf{Comprime} & \textbf{Llega} & \textbf{Trae el DEA} & \textbf{Llega el DEA}\\
+\midrule
+\filasgen{gen/tab4_asignaciones.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.86\linewidth]{gen/fig_ejemplo.png}
+\caption[El ejemplo sobre la grilla de la foto 1]{El ejemplo sobre la grilla real de la foto 1, vista desde
+  arriba. P1, A, B y el DEA son simulados. Línea gruesa: la asignación elegida (por el piso), \CuatroComp{} comprime y
+  \CuatroTrae{} trae el DEA. Punteada: la otra. Los nombres son los objetos del estado del mundo; la
+  lámpara está en el techo. Generada por \texttt{gen\_cap4.py}.}\label{fig:ejemplo}
+\end{figure}
+
+\subsection{Lo que sale}
+
+La \cref{tab:instrucciones} trae las instrucciones para cada colaborador y la \cref{tab:avisos}, los avisos,
+tal como salen de \texttt{planificar}. El texto de Notife ocupa \CuatroNotifeLargo{} de los
+\CuatroNotifeMax{} caracteres. Además de Notife y NOVA, el código manda un aviso a \texttt{contactos}: en el
+diseño son personas lejos del lugar, que necesitan saber dónde está el paciente y su estado, y el canal
+(teléfono o datos, si hay red) es simulado en la v0. Las referencias las elige el código: el objeto del mundo más cercano que no
+sea piso ni muro. Aquí eso da un libro sobre la mesa para el paciente y la lámpara del techo para el DEA,
+que no son las mejores referencias para alguien que corre por la pieza.
+
+\begin{table}[htbp]
+\centering
+\caption{Las instrucciones del ejemplo, tal como salen de \texttt{aviso.planificar}.}\label{tab:instrucciones}
+\small
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Para} & \textbf{Rol} & \textbf{Texto}\\
+\midrule
+\filasgen{gen/tab4_instrucciones.tex}
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption[Los avisos del ejemplo]{Los avisos del ejemplo, tal como salen de \texttt{aviso.planificar}.
+  Notife es simulado en la v0.}\label{tab:avisos}
+\small
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}p{2.4cm} >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Destino} & \textbf{Cómo sale} & \textbf{Texto}\\
+\midrule
+\filasgen{gen/tab4_avisos.tex}
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{La escalera con el mismo caso}
+
+La \cref{tab:escalera} repite el ejemplo quitando cosas, para ver cada escalón de la \cref{tab:relajar}.
+Sin el DEA la meta baja a $G_1$: \CuatroComp{} comprime y \CuatroTrae{}, en vez de traer el DEA, se prepara para
+relevar. Con un
+solo colaborador también queda $G_1$, y ese colaborador comprime sin más roles. Si la cámara vio a los colaboradores hace 20~s, sus posiciones ya no sirven para asignar
+roles y queda el aviso general por voz y por Notife ($G_2$). Si la cámara perdió al paciente, nadie puede ir a él: queda
+$G_3$, con el aviso por voz \enquote{\CuatroVozGtres} y el mensaje de Notife \enquote{\CuatroNotifeGtres}.
+
+\begin{table}[htbp]
+\centering
+\caption[La escalera de metas con el mismo caso]{La escalera de metas con el mismo caso: la meta, los roles
+  y las relajaciones que devuelve \texttt{aviso.planificar} en cada variante.}\label{tab:escalera}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.0cm} l
+    >{\raggedright\arraybackslash}p{3.3cm} >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Caso} & \textbf{Meta} & \textbf{Roles} & \textbf{Relajaciones}\\
+\midrule
+\filasgen{gen/tab4_escalera.tex}
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Lo que entra el 7 de diciembre y lo que queda después}\label{sec:siete}
+
+\begin{table}[htbp]
+\centering
+\caption{Qué entra en la versión del 7 de diciembre y qué queda para después.}\label{tab:siete}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}
+    >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Parte} & \textbf{El 7 de diciembre} & \textbf{Después}\\
+\midrule
+El mundo & Fotos guiadas y el núcleo actual \est{EN USO} & Varias fotos a la vez (MapAnything) \est{PLAN}\\
+Personas fuera del mundo & Recorte con gris antes de MoGe-2 \est{SIMULADO}: no pasó la primera prueba y la
+  segunda no decidió & Lo que digan los tríos de la captura nueva\\
+Piso bajo el paciente & Desconocido; la zona de RCP, desde la posición del gemelo \est{DISEÑO} & La huella
+  desde los rayos de la máscara \est{PLAN}\\
+Vitales & Reloj con el contrato de NOVA, o un simulador que manda el mismo mensaje \est{SIMULADO} & Más
+  sensores, como el kit BLE de NOVA Station \est{PLAN}\\
+Posición & Cámara y reloj unidos por NFC o QR \est{DISEÑO} & Anclas UWB; cuerpo completo en 3D
+  (Human3R, OnlineHMR, SAM 3D Body) \est{PLAN}\\
+Monitor & Reglas de MonitorSalud y el evento de pérdida de pulso \est{SIMULADO} & Umbrales validados por un
+  médico \est{PLAN}\\
+Generador & Código: roles, relajación y avisos \est{SIMULADO}; plan de contingencia \est{DISEÑO} & Un LLM
+  al estilo de ContextMatters para las relajaciones que el código no prevé \est{PLAN}\\
+Canales & Notife simulado: el mensaje queda armado y registrado \est{SIMULADO} & Notife real, con acuerdo
+  con Emercom \est{PLAN}\\
+Cambios del mundo & Si se movió algo, se pide confirmar el espacio \est{DISEÑO} & Detectar cambios en la
+  zona con la cámara \est{PLAN}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Lo que falta en las personas}\label{sec:falta-personas}
+
+\begin{description}[leftmargin=0pt,itemsep=4pt]
+  \item[Los caminos.] \est{EN USO} \texttt{caminos.py} mide la distancia por el piso de la grilla: un camino
+    de celdas vecinas que esquiva lo ocupado y lo peligroso, con un recargo de 1,5$\times$ por lo que nadie
+    vio. Si no hay camino, vuelve a la línea recta y lo dice. \texttt{aviso.py} lo recibe en el parámetro
+    \texttt{camino}, y lo usa para los roles, los tiempos y los textos. Queda medir la holgura del cuerpo:
+    hoy los muebles se agrandan una celda (5~cm) y Astra propone 25~cm.
+  \item[Las referencias.] \est{EN USO} La referencia ya no es el objeto más cercano. Gana el más cercano
+    entre los que se ven bien: de al menos 0,5~m, a la altura de la vista (entre 0,3 y 2,0~m), que no cuelga
+    del techo y que no está apoyado sobre otro. Si ninguno cumple, vuelve al más cercano. Los nombres van con
+    artículo y tilde («a 1,2~m de la mesa», «del refrigerador»), salvo en Notife, que va sin tildes.
+  \item[El sin dato.] \est{EN USO} Cuando todos los sensores de un gemelo callan, su estado pasa a «sin
+    dato» y se ve. Si solo callan algunos, manda el peor de los que siguen reportando. Alguien sin reloj puede
+    ayudar igual, si la cámara lo ubica.
+  \item[Un cambio de identidad.] \est{EN USO} Si el seguimiento duda de quién es quién, por ejemplo con dos
+    personas que se cruzan, la posición se desliga del gemelo (\texttt{identidad\_dudosa}). Las mediciones
+    del reloj siguen valiendo, porque el paro es de quien lo lleva. Lo que deja de valer es dónde está. El
+    generador trata su última posición como vieja: avisa «hace N~s» o pasa a buscarlo ($G_3$). La posición
+    vuelve a aceptarse cuando alguien confirma la identidad (\texttt{confirmar\_identidad}).
+  \item[Las falsas alarmas.] Una persona dormida o un reloj suelto pueden parecer un paro. Por eso cuentan
+    la calidad y la pregunta antes de comprimir. \est{EN USO} El botón para activar el aviso a mano
+    (\texttt{activar\_a\_mano}) deja al gemelo en sospecha de paro, igual que una pérdida de pulso, y guarda
+    quién lo apretó.
+  \item[El paciente acostado.] Su posición en el piso depende de saber a qué altura está el cuerpo
+    (\cref{sec:huella}). Sin eso, el error puede pasar de 30~cm. Sigue pendiente: hace falta la profundidad
+    de las Gemini de la estación.
+  \item[El mundo que cambia.] La cámara en vivo solo sigue personas. Si alguien movió una silla después de
+    la ronda, el grafo no lo sabe: la v0 pide confirmar el espacio antes de usarlo. Astra propone que cada
+    celda guarde cuándo se vio por última vez (\cref{sec:mundo-cambios}); se prueba con los datos nuevos.
+  \item[Notife.] No tiene API pública conocida, así que depende de un acuerdo con Emercom, y no hay cifras
+    públicas de su capacidad ni de su alcance. El límite de \CuatroNotifeMax~caracteres es nuestro.
+  \item[La privacidad.] La foto llega completa a Kaggle, con la persona adentro: el recorte protege la
+    nube, pero no la imagen. En vivo, el video tiene que procesarse en el dispositivo y salir solo como
+    puntos, como hacen los teléfonos de NOVA Station. Las mediciones de los signos vitales nunca pasan por
+    un LLM: al orquestador con LLM (\cref{sec:llm}) solo le llega el evento de pérdida de pulso, con su calidad.
+  \item[La validación clínica.] Los umbrales y los textos son de partida, y el protocolo de paro de NOVA es
+    para microgravedad. El texto para una pieza en la Tierra tiene que ser propio y revisado por alguien del
+    área médica.
+  \item[Lo que dicen las guías.] Las guías de reanimación (AHA y ERC) incluyen activar el sistema de
+    emergencias. Aquí se omite por decisión de diseño de Benja, porque el sistema actúa con los
+    colaboradores que están en el lugar. Va a la revisión médica junto con los textos.
+\end{description}

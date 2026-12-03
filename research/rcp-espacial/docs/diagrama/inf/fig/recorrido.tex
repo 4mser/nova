@@ -1,0 +1,120 @@
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    rotulo/.append style={font=\scriptsize}, proceso/.default=2.95cm, datos/.default=2.95cm]
+  % columnas y filas
+  \def\ca{1.6}\def\cb{5.45}\def\cc{9.3}\def\cd{13.15}
+  \def\ka{1.45}\def\kb{4.38}\def\kc{7.3}\def\kd{10.23}\def\ke{13.15}
+  \def\yAo{0}\def\yAa{-1.1}\def\yAb{-3.25}
+  \def\yBo{-4.95}\def\yBa{-6.05}\def\yBb{-8.0}
+  \def\yCo{-9.35}\def\yCa{-10.45}
+  \def\yDo{-11.85}\def\yDa{-12.95}\def\yDb{-15.0}\def\yDc{-16.8}
+  \def\yEo{-18.1}\def\yEa{-19.25}\def\yEb{-21.25}
+
+  % franjas
+  \foreach \y/\t in {\yAo/{Celular · Chrome en el Samsung S26 FE, página \texttt{/celular}},
+      \yBo/{PC · servidor y toma siguiente (\texttt{en\_vivo}, \texttt{guiado}, \texttt{planificador})},
+      \yCo/{Kaggle · kernel privado en CPU (\texttt{kaggle\_modelos.py})},
+      \yDo/{PC · núcleo por foto, sin redes (\texttt{correr.py}, \texttt{estado\_mundo.py})},
+      \yEo/{PC · mapa de la ronda (\texttt{guiado.py}, \texttt{mapa\_vivo.py})}}{
+    \draw[black!40] (0,\y+0.3) -- (15.2,\y+0.3);
+    \node[rotulo, font=\small\itshape, anchor=west] at (0.1,\y) {\t};
+  }
+
+  % ---- celular ----
+  \node[proceso] (p1) at (\ca,\yAa) {\textbf{1.} Conexión por adb inalámbrico y \texttt{adb reverse}};
+  \node[proceso] (p2) at (\cb,\yAa) {\textbf{2.} Cámara gran angular de 13~mm, 89,9° de ancho};
+  \node[proceso] (p3) at (\cc,\yAa) {\textbf{3.} Orientación: rumbo y cabeceo desde $(\alpha,\beta,\gamma)$};
+  \node[proceso] (p4) at (\cd,\yAa) {\textbf{4.} Vista previa, 8 cuadros/s, solo para mirar};
+  \node[proceso] (p5) at (\cd,\yAb) {\textbf{5.} Flecha: lo que falta girar e inclinar};
+  \node[decision] (q5) at (\cc,\yAb) {¿Giro $<5^\circ$\\y baja $<6^\circ$?};
+  \node[proceso] (p6) at (\cb,\yAb) {\textbf{6.} Foto completa, 4000×3000, con rumbo y cabeceo};
+
+  % ---- servidor ----
+  \node[proceso] (p7) at (\ca,\yBa) {\textbf{7.} Servidor HTTP solo en \texttt{127.0.0.1:8766}};
+  \node[datos] (p8) at (\cb,\yBa) {\textbf{8.} Foto y su JSON en \texttt{fotos/}};
+  \node[proceso] (p9) at (\cc,\yBa) {\textbf{9.} Cola: una foto a la vez};
+  \node[proceso] (p10) at (\cd,\yBa) {\textbf{10.} Toma siguiente: 18° más allá de lo cubierto};
+  \node[decision] (q10) at (\cd,\yBb) {¿360°\\cubiertos?};
+  \node[extremo] (v10) at (\cc,\yBb) {Vuelta completa};
+  \node[proceso] (p11) at (\ca,\yBb) {\textbf{11.} Subir a Kaggle: foto de 1024~px dentro del script};
+
+  % ---- kaggle ----
+  \node[proceso=2.3cm] (p12) at (\ka,\yCa) {\textbf{12.} Endereza la foto; recibe el FOV};
+  \node[proceso=2.3cm] (p13) at (\kb,\yCa) {\textbf{13.} Clases por píxel (Mask2Former)};
+  \node[proceso=2.3cm] (p14) at (\kc,\yCa) {\textbf{14.} Recorte: $+8{\times}6$~px y gris 127
+    \est{SIMULADO}};
+  \node[proceso=2.3cm] (p15) at (\kd,\yCa) {\textbf{15.} MoGe-2 sobre la foto sin personas};
+  \node[datos=2.3cm] (p16) at (\ke,\yCa) {\textbf{16.} \texttt{mapas.npz} con la máscara};
+
+  % ---- núcleo ----
+  \node[proceso] (p17) at (\cd,\yDa) {\textbf{17.} Bajar la salida a \texttt{resultados/}};
+  \node[decision] (q17) at (\cc,\yDa) {¿Es la salida\\de esta foto?};
+  \node[proceso] (p18) at (\cb,\yDa) {\textbf{18.} De 150 clases a 7 categorías};
+  \node[proceso] (p19) at (\ca,\yDa) {\textbf{19.} Piso por RANSAC sobre «suelo» o por geometría};
+  \node[decision] (q19) at (\ca,\yDb) {¿Plano\\creíble?};
+  \node[proceso] (p20) at (\cb,\yDb) {\textbf{20.} Marco del piso, origen bajo la cámara};
+  \node[proceso] (p21) at (\cc,\yDb) {\textbf{21.} Grilla de 5~cm; lo tapado, desconocido};
+  \node[proceso] (p22) at (\cd,\yDb) {\textbf{22.} Personas: fuera del mapa; huella del paciente};
+  \node[extremo] (e19) at (\ca,\yDc) {Error: «saca la foto\\con el piso a la vista»};
+  \node[datos] (p24) at (\cc,\yDc) {\textbf{24.} Estado y grafo del mundo, nube de la foto};
+  \node[proceso] (p23) at (\cd,\yDc) {\textbf{23.} Zonas de RCP de 2,0×1,3~m};
+
+  % ---- mapa de la ronda ----
+  \node[decision] (q25) at (\cd,\yEa) {\textbf{25.} ¿Altura\\coherente?};
+  \node[proceso] (p26) at (\cc,\yEa) {\textbf{26.} Fusión: giroscopio y pivote de 30~cm};
+  \node[proceso] (p27) at (\cb,\yEa) {\textbf{27.} Maqueta 3D sin techo, radio 6~m};
+  \node[proceso] (p28) at (\ca,\yEa) {\textbf{28.} Publicar guía, mapa y nube};
+  \node[extremo] (v25) at (\cd,\yEb) {Fuera del mapa, con aviso};
+  \node[extremo] (p29) at (\ca,\yEb) {\textbf{29.} Página del PC};
+
+  % ---- flechas: celular ----
+  \draw[linea] (p1) -- (p2);
+  \draw[linea] (p2) -- (p3);
+  \draw[linea] (p3) -- (p4);
+  \draw[linea] (p3.south) -- ++(0,-0.4) -| (p5.north);
+  \draw[linea] (p5) -- (q5);
+  \draw[linea] (q5) -- node[rotulo, above]{sí} (p6);
+  \draw[linea] (q5.south) -- ++(0,-0.3) -| node[rotulo, pos=0.1, right]{no} (p5.south);
+  \draw[linea] (p6.south) -- ++(0,-0.45) -| node[rotulo, pos=0.25, above]{\texttt{POST /api/foto}} (p7.north);
+  % ---- servidor ----
+  \draw[linea] (p7) -- (p8);
+  \draw[linea] (p8) -- (p9);
+  \draw[linea] (p9) -- (p10);
+  \draw[linea] (p10) -- (q10);
+  \draw[linea] (q10) -- node[rotulo, above]{sí} (v10);
+  \draw[linea] (q10.east) -- node[rotulo, above, pos=0.4]{no} ++(0.5,0) |-
+    node[rotulo, pos=0.3, sloped, above]{meta por \texttt{/api/guia}} (p5.east);
+  \draw[linea] (p9.south) -- ++(0,-0.45) -| node[rotulo, pos=0.3, below]{foto} (p11.north);
+  \draw[linea] (p11.south) -- (p11.south |- p12.north);
+  % ---- kaggle ----
+  \draw[linea] (p12) -- (p13);
+  \draw[linea] (p13) -- (p14);
+  \draw[linea] (p14) -- (p15);
+  \draw[linea] (p15) -- (p16);
+  \draw[linea] (p16) -- (p17);
+  % ---- núcleo ----
+  \draw[linea] (p17) -- (q17);
+  \draw[linea] (q17) -- node[rotulo, above]{sí} (p18);
+  \draw[linea] (q17.south) -- ++(0,-0.3) -| node[rotulo, pos=0.25, below]{no: reintentar} (p17.south);
+  \draw[linea] (p18) -- (p19);
+  \draw[linea] (p19) -- (q19);
+  \draw[linea] (q19) -- node[rotulo, above]{sí} (p20);
+  \draw[linea] (q19) -- node[rotulo, right]{no} (e19);
+  \draw[linea] (p20) -- (p21);
+  \draw[linea] (p21) -- (p22);
+  \draw[linea] (p22) -- (p23);
+  \draw[linea] (p23) -- (p24);
+  % ---- mapa ----
+  \draw[linea] (p24.south) -- ++(0,-0.45) -| (q25.north);
+  \draw[linea] (q25) -- node[rotulo, above]{sí} (p26);
+  \draw[linea] (q25) -- node[rotulo, right]{no} (v25);
+  \draw[linea] (p26) -- (p27);
+  \draw[linea] (p27) -- (p28);
+  \draw[linea] (p28) -- (p29);
+\end{tikzpicture}
+\caption[El recorrido de una foto]{El recorrido de una foto por el modelo del mundo, en 29 pasos; cada
+  franja es un lugar. En Kaggle, la máscara de Mask2Former decide qué ve MoGe-2. Todo está \est{EN USO}
+  salvo el paso 14, probado solo con imágenes sintéticas. La toma siguiente (paso 10) sale sin esperar a
+  Kaggle.}\label{fig:recorrido}
+\end{figure}

@@ -1,0 +1,38 @@
+% Las tres partes del sistema, a dos columnas y en color: modelo del mundo, capa viva con el protocolo, y orquestador.
+\begin{tikzpicture}[flujo, font=\footnotesize, x=1cm, y=1cm]
+  % modelo del mundo, por ronda de fotos
+  \node[caja=cmundo, text width=2.55cm] (fotos) at (0,0) {\textbf{Fotos guiadas}\\del celular};
+  \node[caja=cmundo, text width=2.55cm] (redes) at (3.55,0) {\textbf{Mask2Former y MoGe-2}\\clases y puntos 3D (Kaggle)};
+  \node[caja=cmundo, text width=2.75cm] (nucleo) at (7.1,0) {\textbf{Núcleo sin redes}\\piso, grilla de 5~cm, piezas, zonas de RCP};
+  \node[datos=2.5cm, draw=cmundo, fill=cmundo!14, line width=0.6pt] (arbol) at (10.65,0) {\textbf{Árbol del mundo}\\y memoria en texto};
+  % orquestador
+  \node[caja=corq, text width=2.75cm] (orq) at (10.65,-2.15) {\textbf{Orquestador}\\Qwen3.8-27B: zona, ruta del DEA, mensajes};
+  \node[caja=crev, text width=2.55cm] (rev) at (14.2,-2.15) {\textbf{Revisión en código}\\ok, aviso, rechazo o vencido};
+  % capa viva
+  \node[caja=cvivo, text width=2.55cm] (reloj) at (0,-4.3) {\textbf{Reloj y cámara}\\pulso y posición};
+  \node[caja=cvivo, text width=2.55cm] (monitor) at (3.55,-4.3) {\textbf{Gemelos y monitor}\\sospecha de paro};
+  \node[caja=cvivo, text width=2.75cm] (prot) at (7.1,-4.3) {\textbf{Protocolo fijo}\\meta $G_0$--$G_3$ y roles por tiempo de llegada};
+  \node[extremo, draw=black!80, fill=black!6, line width=0.6pt, text width=2.5cm] (avisos) at (14.2,-4.3)
+    {\textbf{Personas}\\instrucciones y avisos};
+  % bandas
+  \begin{scope}[on background layer]
+    \node[banda=cmundo, fit=(fotos)(arbol)] (bm) {};
+    \node[banda=corq, fit=(orq)(rev)] (bo) {};
+    \node[banda=cvivo, fit=(reloj)(prot)] (bv) {};
+  \end{scope}
+  \node[titulo=cmundo, anchor=south west] at ([yshift=0.3mm]bm.north west) {Modelo del mundo \textnormal{· una vez por ronda de fotos}};
+  \node[titulo=corq, anchor=south east] at ([yshift=0.3mm]bo.north east) {Orquestador \textnormal{· minutos}};
+  \node[titulo=cvivo, anchor=north west] at ([yshift=-0.3mm]bv.south west) {Capa viva y protocolo \textnormal{· milisegundos}};
+  % flechas
+  \draw[linea] (fotos) -- (redes);
+  \draw[linea] (redes) -- (nucleo);
+  \draw[linea] (nucleo) -- (arbol);
+  \draw[linea] (arbol) -- node[rotulo, left, pos=0.4] {memoria} (orq);
+  \draw[linea] (orq) -- (rev);
+  \draw[linea] (rev) -- node[rotulo, right, align=left] {solo lo\\que pasa} (avisos);
+  \draw[linea] (reloj) -- (monitor);
+  \draw[linea] (monitor) -- (prot);
+  \draw[linea, line width=1.1pt] (prot) -- node[rotulo, above, pos=0.46] {roles e instrucciones en $t=0$} (avisos);
+  \draw[linea] ([xshift=-5mm]nucleo.south) -- node[rotulo, left, align=right, pos=0.5] {grilla\\del piso} ([xshift=-5mm]prot.north);
+  \draw[linea] ([xshift=7mm]prot.north) |- node[rotulo, right, pos=0.22, align=left] {hechos\\y roles} (orq.west);
+\end{tikzpicture}

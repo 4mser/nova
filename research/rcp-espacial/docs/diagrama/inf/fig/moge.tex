@@ -1,0 +1,58 @@
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    proceso/.default=5.4cm, datos/.default=4.6cm, node distance=5mm]
+  \node[datos] (f0) {Foto de 768×1024 (RGB), con las personas en gris};
+  \node[proceso, below=of f0] (f1) {Reescala a un múltiplo de 14 píxeles por lado y normaliza los
+    colores con la media y la desviación de ImageNet};
+  \node[proceso, below=of f1] (f2) {Codificador DINOv2 ViT-L: un token por cada parche de 14×14
+    píxeles, más un token de resumen (CLS)};
+  \node[proceso, below=of f2] (f3) {Agrega a los rasgos las coordenadas de cada punto en el plano de
+    la imagen, en 5 resoluciones};
+  \node[proceso, below=of f3] (f4) {Cuello convolucional, común a las tres cabezas};
+  \node[proceso=1.5cm, minimum height=1.25cm, below=7mm of f4] (h2) {Normales};
+  \node[proceso=1.5cm, minimum height=1.25cm, left=3mm of h2] (h1) {Puntos afines
+    $(\tilde x,\tilde y,\tilde z)$};
+  \node[proceso=1.5cm, minimum height=1.25cm, right=3mm of h2] (h3) {Máscara (sigmoide)};
+  \node[proceso, below=7mm of h2] (f5) {Interpola las tres salidas a 768×1024};
+  \node[proceso, below=11mm of f5] (f6) {Focal: sale del campo de visión dado, \TresFovX°};
+  \node[proceso, below=of f6] (f7) {Desplazamiento $t$: mínimos cuadrados de la \cref{eq:corrimiento},
+    en una grilla de 64×64};
+  \node[proceso, below=of f7] (f8) {Profundidad $Z=\tilde z+t$, y cada punto se rehace sobre el rayo
+    de su píxel (\cref{eq:rayo})};
+  \node[proceso, below=of f8] (f9) {Multiplica puntos y profundidad por $s$};
+  \node[proceso, below=of f9] (f10) {Máscara $>0{,}5$ y $Z>0$; fuera de ella, punto infinito};
+  \node[datos, below=of f10] (f11) {\texttt{puntos}, \texttt{normales}, \texttt{valido}, $K$};
+  \node[proceso=2.6cm, right=1.3cm of f2] (s1) {Token CLS $\rightarrow$ MLP $\rightarrow$
+    $s=e^{(\cdot)}$, la escala en metros};
+  % franjas
+  \coordinate (b) at ($(f5.south)!0.5!(f6.north)$);
+  \draw[black!40] ($(b)+(-5.9,0)$) -- ($(b)+(7.3,0)$);
+  \node[rotulo, font=\footnotesize\itshape, anchor=north east, align=right] at ($(f0.west)+(-0.25,0.35)$)
+    {La red\\(Kaggle)};
+  \node[rotulo, font=\footnotesize\itshape, anchor=north east, align=right] at ($(b)+(-2.95,-0.15)$)
+    {Después de la red,\\sin aprender nada\\(\texttt{infer})};
+  % flechas
+  \draw[linea] (f0) -- (f1);
+  \draw[linea] (f1) -- (f2);
+  \draw[linea] (f2) -- (f3);
+  \draw[linea] (f3) -- (f4);
+  \draw[linea] (f4.south) -- ++(0,-4.5mm) -| (h1.north);
+  \draw[linea] (f4) -- (h2);
+  \draw[linea] (f4.south) -- ++(0,-4.5mm) -| (h3.north);
+  \draw (h1.south) -- ++(0,-4.5mm) -| (h3.south);
+  \draw[linea] (h2) -- (f5);
+  \draw[linea] (f2) -- (s1);
+  \draw[linea] (f5) -- (f6);
+  \draw[linea] (f6) -- (f7);
+  \draw[linea] (f7) -- (f8);
+  \draw[linea] (f8) -- (f9);
+  \draw[linea] (f9) -- (f10);
+  \draw[linea] (f10) -- (f11);
+  \draw[linea] (s1.south) |- (f9.east);
+\end{tikzpicture}
+\caption[MoGe-2 por dentro]{MoGe-2 por dentro (paso 15). Arriba, lo que hace la red; abajo, las
+  cuentas de \texttt{infer} que convierten su salida en puntos en metros. Con la focal conocida, solo
+  hay que buscar el desplazamiento $t$. Código: \texttt{moge/model/v2.py} de MoGe, funciones
+  \texttt{forward} e \texttt{infer}.}\label{fig:moge}
+\end{figure}

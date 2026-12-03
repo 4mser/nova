@@ -1,0 +1,39 @@
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    node distance=5mm]
+  \node[datos=5.6cm] (v0) {Estado del mundo, gemelos, DEA y evento};
+  \node[proceso=5.6cm, below=of v0] (v1) {Genera el problema en código: paciente, colaboradores con posición
+    fresca y DEA, con las distancias al paciente};
+  \node[proceso=5.6cm, below=of v1] (v2) {Toma la meta $G_i$; parte en $G_0$: compresiones y DEA};
+  \node[proceso=5.6cm, below=of v2] (v3) {Resuelve: prueba todas las asignaciones de roles; primero, el
+    menor tiempo hasta la primera compresión; después, hasta el DEA};
+  \node[decision, below=of v3] (vd) {¿Calza con\\las personas?};
+  \node[proceso=3.6cm, right=1.2cm of vd] (vr) {Relaja un escalón:
+    $G_0\to G_1\to G_2\to G_3$};
+  \node[datos=5.6cm, below=8mm of vd] (vp) {Plan: roles, instrucciones y avisos};
+  \node[decision, below=of vp] (vt) {¿Sospecha\\de paro?};
+  \node[proceso=3.6cm, densely dashed, left=1.2cm of vt] (vn) {Se recalcula con cada cambio del mundo o
+    de las personas};
+  \node[proceso=5.6cm, densely dashed, below=8mm of vt] (vc) {Vuelve a comprobar el plan con las
+    posiciones de este momento};
+  \node[extremo, below=of vc] (ve) {Avisos (Notife, contactos, NOVA y voz) e instrucciones con rol a cada
+    colaborador};
+  \draw[linea] (v0) -- (v1);
+  \draw[linea] (v1) -- (v2);
+  \draw[linea] (v2) -- (v3);
+  \draw[linea] (v3) -- (vd);
+  \draw[linea] (vd) -- node[rotulo, above] {no} (vr);
+  \draw[linea] (vr.north) |- (v2.east);
+  \draw[linea] (vd) -- node[rotulo, right] {sí} (vp);
+  \draw[linea] (vp) -- (vt);
+  \draw[linea, densely dashed] (vt) -- node[rotulo, above] {no} (vn);
+  \draw[linea, densely dashed] (vn.north) |- (v1.west);
+  \draw[linea, densely dashed] (vt) -- node[rotulo, right] {sí} (vc);
+  \draw[linea, densely dashed] (vc) -- (ve);
+\end{tikzpicture}
+\caption[El generador de problemas de la v0]{El generador de problemas de la v0, en código y sin LLM
+  (\texttt{aviso.planificar}). Tiene la forma de la \cref{fig:contextmatters}, pero el dominio es fijo.
+  Hoy se llama una vez, en el momento del evento; el plan de contingencia, hecho antes del paro, es lo
+  discontinuo.}\label{fig:v0}
+\end{figure}

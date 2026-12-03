@@ -1,0 +1,248 @@
+\chapter{Las personas, el protocolo y el orquestador}\label{cap:personas}
+
+\section{El monitor}
+
+Cada persona tiene un gemelo con su posición, de cuándo es esa posición y sus signos vitales. El monitor
+revisa cada mensaje del reloj con las reglas de NOVA y una sola regla nueva: un evento de pérdida de pulso con
+calidad de 0,5 o más pasa al gemelo a \emph{sospecha de paro} al instante (\cref{fig:monitor}). Como un reloj
+suelto o una persona dormida pueden parecer un paro, la instrucción para quien va a comprimir empieza por
+mirar si responde y si respira con normalidad.
+
+\input{inf/fig/monitor}
+
+\section{El protocolo fijo}\label{sec:protocolo}
+
+El protocolo tiene la forma del algoritmo de ContextMatters~\cite{contextmatters}: generar un problema de
+planificación, resolverlo, comprobarlo y, si no se puede, relajar la meta (\cref{fig:contextmatters}). La
+diferencia es que aquí nada de eso lo hace un modelo de lenguaje: es código que tarda milisegundos
+(\cref{fig:v0}) y usa un dominio fijo escrito a mano: personas y lugares, ocho hechos posibles y seis acciones.
+
+Los roles se reparten por tiempo de llegada, caminando a \CuatroVel~m/s por el piso y con \CuatroTomarDea~s más
+para tomar el DEA. Se prueban todas las asignaciones y gana la que hace llegar antes la primera compresión y,
+si empatan, el DEA. Cada rol tiene que apuntar a alguien con una posición de menos de \CuatroFrescura~s. Si
+no se puede, la meta baja un escalón: $G_0$ es comprimir y traer el DEA, $G_1$ solo comprimir, $G_2$ un aviso
+general cuando nadie está ubicado y $G_3$ buscar al paciente. Si el paciente está en una cama o un sofá, la
+instrucción pide bajarlo al piso entre dos cuando llegue ayuda, sin parar las compresiones. Los avisos salen por
+varios canales a la vez (parte C de la \cref{fig:arquitectura}).
+
+\input{inf/fig/contextmatters}
+\input{inf/fig/v0}
+
+\section{Dónde entra el modelo de lenguaje}\label{sec:llm}
+
+Hay decisiones que el protocolo no cubre bien: si conviene mover a la persona y a qué zona, por qué piezas
+pasar con el DEA cuando hay varias puertas, qué decirle a cada uno para que no se estorben y qué riesgos
+anticipar. Para eso está el orquestador, Qwen3.8-27B con los pesos oficiales, cuantizado a 4 bits y servido con
+llama.cpp en dos GPU T4 de Kaggle. Lee la memoria del árbol como texto (\cref{fig:arbol}) y los hechos del
+momento, y responde con un JSON: la acción y la zona para la RCP, la ruta del DEA, mensajes cortos y riesgos.
+
+La regla de seguridad es que el orquestador nunca bloquea. El protocolo actúa en $t=0$ sin esperarlo, y todo lo
+que el orquestador propone pasa por una revisión en código antes de llegar a alguien
+(\cref{fig:secuencia}). La revisión rechaza quedarse en la cama, zonas que no existen o están en otra planta,
+rutas por conexiones que no se observaron y mensajes a personas sin rol o con una posición vieja. Avisa, sin
+rechazar, cuando la zona tiene espacio justo o la ruta no parte donde está quien trae el DEA.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, x=1cm, y=1cm]
+  % carriles; el eje va de 0 a 30 s entre x = 2,6 y 9,6, y de 130 a 340 s entre x = 10,2 y 15,0
+  \foreach \y/\t in {3.6/{Protocolo\\(código)}, 2.4/Personas, 1.2/{Orquestador\\(Qwen{,} Kaggle)},
+      0/{Revisión\\(código)}}
+    {\node[rotulo, align=right, anchor=east, text width=2.2cm] at (2.4,\y) {\t};
+     \draw[black!25] (2.55,\y) -- (15.1,\y);}
+  % eje con corte
+  \draw (2.6,-0.9) -- (9.6,-0.9);
+  \draw (10.2,-0.9) -- (15.0,-0.9);
+  \draw (9.7,-1.05) -- (9.85,-0.75) (9.95,-1.05) -- (10.1,-0.75);
+  \foreach \t/\x in {0/2.6, 10/4.933, 20/7.267, 30/9.6}
+    {\draw (\x,-0.9) -- ++(0,-0.08) node[below, font=\scriptsize] {\t};}
+  \foreach \t/\x in {150/10.657, 200/11.8, 250/12.943, 300/14.086}
+    {\draw (\x,-0.9) -- ++(0,-0.08) node[below, font=\scriptsize] {\t};}
+  \node[font=\scriptsize, anchor=west] at (15.05,-1.08) {s};
+  % protocolo en t = 0
+  \node[proceso=3.9cm, font=\scriptsize, anchor=west, minimum height=6mm] (pr) at (2.65,3.6)
+    {meta \DmMeta, roles e instrucciones, en ms};
+  \draw[linea] (2.75,3.3) -- (2.75,2.47);
+  % personas
+  \foreach \x/\t in {4.98/{P2 comprime\\\DmLlegaComp~s}, 7.173/{llega el DEA\\\DmLlegaDea~s},
+      8.9/{P1 en el piso\\\DmPisoSim~s}}
+    {\fill (\x,2.4) circle (1.6pt); \node[rotulo, font=\scriptsize, above] at (\x,2.45) {\t};}
+  % orquestador: barras de tiempo, en gris claro sin pensar y en gris oscuro pensando
+  \draw[dashed, linea] (2.95,3.3) -- (2.95,1.55);
+  \node[rotulo, font=\scriptsize, anchor=west] at (3.0,1.8) {memoria y hechos (\DmPenTokPrompt{} tokens)};
+  \fill[black!20] (2.6,1.33) rectangle (9.6,1.5);
+  \fill[black!20] (10.2,1.33) rectangle (10.611,1.5);
+  \fill[black!55] (2.6,0.9) rectangle (9.6,1.07);
+  \fill[black!55] (10.2,0.9) rectangle (14.703,1.07);
+  \node[font=\scriptsize, anchor=west] at (10.7,1.42) {sin pensar: $\approx$\DmSinFrio~s en frío};
+  \node[font=\scriptsize, anchor=east] at (14.65,0.72) {pensando: \DmPenSegRedondo~s, \DmPenTokSal{} tokens};
+  % revisión
+  \node[draw, diamond, minimum size=3mm, inner sep=0pt] (r1) at (10.611,0) {};
+  \node[draw, diamond, minimum size=3mm, inner sep=0pt] (r2) at (14.703,0) {};
+  \draw[linea] (10.611,1.33) -- (r1);
+  \draw[linea] (14.703,0.9) -- (r2);
+  \node[rotulo, font=\scriptsize, anchor=south west] at (10.75,0.02)
+    {\DmSinOk{} ok, \DmSinAviso{} avisos, \DmSinRechazo{} rechazos};
+  \node[rotulo, font=\scriptsize, anchor=north east] at (14.6,-0.12)
+    {\DmPenOk{} ok, \DmPenAviso{} avisos, \DmPenRechazo{} rechazo};
+  \draw[linea] (r2.east) .. controls (15.25,0.8) and (15.2,1.9) .. (14.85,2.37);
+  \node[rotulo, font=\scriptsize, anchor=west, text width=3.0cm, align=left] at (11.0,2.6)
+    {solo los mensajes que pasan la revisión};
+\end{tikzpicture}
+\caption[El protocolo no espera al orquestador]{El protocolo no espera al orquestador, en la demo de la
+  \cref{sec:demo}. El protocolo reparte los roles en $t=0$ y las personas actúan con sus instrucciones; el
+  orquestador lee la memoria y los hechos y propone, y su propuesta pasa por la revisión en código antes de
+  llegar a alguien. El eje está cortado entre 30 y 130~s.}\label{fig:secuencia}
+\end{figure}
+
+\section{Cómo se mide: el banco verificable}\label{sec:banco}
+
+Para saber si el orquestador lee bien el árbol hace falta un examen cuya respuesta no dependa de la opinión de
+nadie. El banco tiene \BcPreguntas{} preguntas sobre la casa 00861, de seis tipos, y la respuesta correcta la
+calcula el código desde el árbol (\cref{tab:banco}). Dos controles lo hacen confiable: un oráculo que solo lee
+la memoria en texto acierta el 100~\%, así que toda pregunta se puede responder con lo que recibe el modelo; y
+una regla trivial mide cuánto se acierta sin entender nada: da la respuesta más común de cada tipo, la zona de
+la misma pieza o una ruta que salta directo al destino. La trivial
+acierta el \BcTrivialPct~\% del banco, y en las zonas de RCP llega a \BcZonaTrivial.
+
+\begin{table}[htbp]
+\centering
+\caption{El banco de la casa 00861: preguntas por tipo y cuántas acierta una regla trivial.}\label{tab:banco}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Tipo de pregunta} & \textbf{Preguntas} & \textbf{Trivial acierta} & \\
+\midrule
+\filasgen{gen/tab_banco.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+En una prueba corta de \QwN{} preguntas, dos por tipo, Qwen acertó \QwSinOk{} sin pensar y \QwPenOk{} pensando. La que falló sin pensar se cortó al llegar al límite de \QwSinTokMax{} tokens porque razonaba
+dentro de la respuesta. Responder tomó \QwSinSeg~s medianos sin pensar y \QwPenSeg~s pensando, a unos \QwTokS{}
+tokens por segundo, pero las preguntas de zona y de ruta llegaron a \QwPenSegMax~s. El servidor quedó listo en
+\QwListoMin~min y las 24 respuestas terminaron a los \QwFinMin~min. No se corrió el banco entero porque ya se
+veía que es demasiado fácil para este modelo y porque tenía un defecto: aceptaba la zona z3, que es más chica
+que la medida pedida (\cref{cap:sigue}).
+
+\section{La demo: un paro en la casa 00861}\label{sec:demo}
+
+\paragraph{El escenario.} P1 está acostado en la cama del dormitorio 1 y su reloj avisa pérdida de pulso, con
+calidad 0,9 (\cref{fig:demo}). P2 está en la cocina 2, a \DmPdosPuno~m caminando; P3 está sentado en el living
+1, a \DmPtresPuno~m de P1 y a \DmPtresDea~m del DEA, que cuelga en la pieza 1. P4 se vio por última vez hace
+180~s en la otra planta. Los hechos y la memoria completa suman \DmPromptCar{} caracteres.
+
+\paragraph{Lo que hizo el protocolo, en $t=0$.} Meta \DmMeta. P2 comprime y llega a los \DmLlegaComp~s. P3 trae el
+DEA por \DmRutaPtres{} y llega a los \DmLlegaDea~s. P4 no recibe rol porque su posición es vieja. La
+instrucción a P2 pide bajar a P1 al piso entre dos cuando llegue ayuda, y en la simulación queda en el piso
+hacia los \DmPisoSim~s. Además salen tres avisos automáticos: a los contactos y por Notife, ambos simulados, y un
+evento a NOVA.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.78\linewidth]{gen/fig_demo_plano.png}
+\caption[El escenario de la demo]{El escenario de la demo en la planta 0 de la casa 00861. Las rutas son las
+  del protocolo, calculadas sobre la grilla del piso; z3 es la única zona de RCP del dormitorio.}\label{fig:demo}
+\end{figure}
+
+\paragraph{Lo que decidió el orquestador.} Se corrió dos veces, pensando y sin pensar
+(\cref{tab:demo}). Las dos veces eligió bajar a P1 al piso en z3, que es lo mismo que el protocolo ya había
+pedido. Pensando, propuso además la misma ruta del DEA que calcula el código sobre el piso, avisó tres riesgos
+y escribió mensajes como este para P2: «\DmPenMsjDos». También le escribió a P4, y la revisión bloqueó ese
+mensaje porque su posición tiene 180~s. Sin pensar, la ruta empezó en la pieza del DEA y no donde está P3, lo
+que la revisión marcó como aviso.
+
+\begin{table}[htbp]
+\centering
+\caption{Las dos corridas del orquestador en la demo, con la revisión del código.}\label{tab:demo}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.2cm} >{\raggedright\arraybackslash}X
+    >{\raggedright\arraybackslash}X@{}}
+\toprule
+ & \textbf{Pensando} & \textbf{Sin pensar}\\
+\midrule
+Tiempo & \DmPenSeg~s: \DmLecturaSeg~s para leer \DmPenTokPrompt{} tokens y \DmPenTokSal{} tokens de salida a
+  \DmPenTokS~tok/s & \DmSinSeg~s con el texto ya leído y $\approx$\DmSinFrio~s en frío; \DmSinTokSal{} tokens a
+  \DmSinTokS~tok/s\\
+Lugar & \DmPenAccion{} en \DmPenZona & \DmSinAccion{} en \DmSinZona\\
+Ruta del DEA & \DmPenRuta & \DmSinRuta\\
+Mensajes y riesgos & para \DmPenPara; \DmPenRiesgos{} riesgos & para \DmSinPara; \DmSinRiesgos{} riesgo\\
+Revisión & \DmPenOk{} ok, \DmPenAviso{} avisos, \DmPenRechazo{} rechazo & \DmSinOk{} ok, \DmSinAviso{} avisos,
+  \DmSinRechazo{} rechazos\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.78\linewidth]{gen/fig_video_t343.png}
+\caption[Un cuadro del video de la demo]{Un cuadro del video de la demo, visto desde P3, a los 342,8~s: a la
+  derecha, la decisión del orquestador y la revisión del código, cuando P1 ya está en el piso hace más de cinco
+  minutos. A los 20,6~s, cuando P3 llegó con el DEA, el orquestador recién llevaba 103 tokens de razonamiento. El
+  panel muestra el razonamiento real, sin editar.}\label{fig:video}
+\end{figure}
+
+\paragraph{Cómo razona.} El modelo razona en inglés y responde en español. Este es un extracto literal de la
+corrida pensando, sin editar; solo se cortaron las líneas para que quepan. Primero lee el protocolo y concluye
+que P2 comprime en la cama hasta que llegue ayuda; después cuenta una por una las palabras del mensaje, porque
+el formato pide 25 como máximo.
+
+\VerbatimInput[fontsize=\fontsize{7.3}{8.6}\selectfont, frame=lines, framesep=2mm]{gen/demo_razonamiento.txt}
+
+\paragraph{Qué muestra la demo.} El orquestador razonó bien y llegó a una decisión correcta, pero llegó tarde:
+\DmPenSegRedondo~s pensando y unos \DmSinFrio~s sin pensar, contra los \DmLlegaComp{} y \DmLlegaDea~s del protocolo
+(\cref{fig:video}). Para lo urgente, un LLM de este tamaño en dos T4 no sirve, y por eso la arquitectura tiene
+dos capas: el protocolo actúa y el orquestador confirma, coordina y anticipa riesgos. La revisión también tiene
+un límite que hay que decir. Revisa la estructura de la propuesta, no el sentido de los mensajes: sin pensar, el
+orquestador le dijo a P3 «Espera afuera de la puerta hasta que P2 te señale», lo que retrasaría el DEA, y la
+revisión lo dejó pasar. Además, sus reglas están escritas para este escenario; generalizarlas es parte del
+banco nuevo.
+
+\section{Cómo cambia el grafo y cómo lo lee el orquestador}\label{sec:grafo-vivo}
+
+El grafo del mundo tiene dos capas que cambian a ritmos distintos. La capa fija es el árbol de la casa, al
+estilo de INHerit-SG~\cite{inherit}: casa, planta, pieza, área y objeto, más las zonas de RCP y las conexiones
+entre piezas. Solo cambia con una ronda nueva de fotos. La capa viva son los gemelos de las personas, cada uno con
+su posición, su postura, la hora de esa posición y su estado, que pasa de normal a sospecha de paro con el evento
+de pérdida de pulso del reloj, y los objetos que se mueven, como el DEA. Esta capa cambia cada segundo.
+
+El orquestador no ve el grafo: lee texto (\cref{fig:lectura}). Su entrada tiene cuatro partes: las reglas del
+sistema, la memoria del grafo, los hechos del momento y el formato JSON de la respuesta. La memoria es la capa
+fija escrita con plantillas por el código (\texttt{depto/arbol.py}), sin modelo de lenguaje, y los hechos son la
+capa viva, también escrita por el código (\texttt{orquestador/demo.py}). En la demo la memoria ocupa
+\DmCarMemoria{} de los \DmPromptCar{} caracteres, el \DmPctMemoria~\%, y los hechos son \DmLineasHechos{} líneas.
+Como la memoria no cambia entre una consulta y otra, el servidor de llama.cpp la guarda en su caché y no la
+vuelve a leer: en la prueba corta se reusaron \QwCache{} de \QwPromptFrio{} tokens, y en la demo la segunda
+corrida reusó \DmSinCache{} de \DmSinTokPrompt. Releer el grafo cuesta poco; lo que cambia de una consulta a otra
+son unas pocas líneas.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.94\linewidth]{gen/fig_grafo_vivo_lectura.png}
+\caption[Lo que lee el orquestador]{La entrada del orquestador en la demo: \DmPenTokPrompt{} tokens, medidos en
+  Kaggle. La memoria del grafo, que es la capa fija, ocupa unos 5\,002; los hechos del momento, la capa viva, unos
+  531; las instrucciones, unos 254, y el formato y las marcas, unos 183. El total es medido; el reparto por parte
+  es una estimación por la proporción de caracteres.}\label{fig:lectura}
+\end{figure}
+
+La demo mostró el límite de esta lectura (\cref{fig:grafo-vivo}). Para verlo, la simulación del video se pasó
+por el monitor real, con la posición de cada persona cada 0,1~s y la pérdida de pulso del reloj de P1. En $t=0$
+el monitor pone a P1 en sospecha de paro, el protocolo reparte los roles y el orquestador recibe la foto del
+grafo; a los \DmLecturaSeg~s Qwen termina de leerla y empieza a pensar. Mientras piensa, la capa viva registra 24
+eventos. P2 cruza cuatro piezas y comprime desde los 10~s; P3 cruza cinco. El DEA pasa de la pared a manos de P3
+a los 10,6~s y queda junto a P1 a los 19,2~s. P1 pasa de la cama al piso, en z3, entre los 25,4 y los 26,6~s. A
+los 120~s el pulso de P1 lleva 120~s sin dato, y la sospecha de paro se mantiene. La decisión llega a los
+\DmPenSeg~s, pensada sobre la foto de $t=0$: para entonces las cinco líneas de hechos que describen a P1, P2, P3,
+P4 y el DEA ya cambiaron. El orquestador decidió bien, pero sobre una foto vieja, y por eso la arquitectura no deja
+que lo urgente dependa de él. La misma secuencia se puede recorrer en una página interactiva,
+\texttt{resultados/demo\_orquestador/grafo\_vivo.html}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{gen/fig_grafo_vivo_fotos.png}
+\caption[El grafo del mundo durante la emergencia]{El grafo del mundo durante la emergencia simulada, en cuatro
+  instantes. La capa fija (recuadros blancos: casa, plantas, las seis piezas de la ruta, la zona de dormir, la cama
+  y la zona z3, con las conexiones en trazo grueso) no cambia; las aristas de la capa viva (recuadros negros: P1 a
+  P3 y el DEA; P4 punteado, con su posición vieja) cambian con cada movimiento. El orquestador leyó la foto de
+  $t=0$ y respondió en $t=\DmPenSegRedondo$~s.}\label{fig:grafo-vivo}
+\end{figure}

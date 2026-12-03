@@ -1,0 +1,12 @@
+   - But P2 is alone arriving (10 s). P3 is bringing the DEA (20 s). So initially only P2 will be
+     there.
+   - The instruction says to start compressions and "Si está en una cama o un sofá y llega ayuda,
+     bájenlo al piso entre dos sin demorar las compresiones."
+   - So the initial action is to start compressions on the bed (since P2 is alone), and when P3
+     arrives (or any help), lower P1 to the floor.
+[...]
+     - Let me count words: "Al llegar, empieza compresiones en la cama. En ~10 s llega P3 con el
+       DEA; entre los dos lo bajan al piso. No detengas compresiones."
+     - That's about 24 words. Let me count: Al(1) llegar(2) empieza(3) compresiones(4) en(5) la(6)
+       cama(7) En(8) 10(9) s(10) llega(11) P3(12) con(13) el(14) DEA(15) entre(16) los(17) dos(18)
+       lo(19) bajan(20) al(21) piso(22) No(23) detengas(24) compresiones(25). That's 25. OK.

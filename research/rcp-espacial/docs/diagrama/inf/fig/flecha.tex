@@ -1,0 +1,27 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    proceso/.default=5.2cm]
+  \node[extremo] (e0) at (0,0) {Cambió \texttt{orient} o \texttt{guia}};
+  \node[decision] (q0) at (0,-1.55) {¿Hay meta\\y orientación?};
+  \node[extremo] (e1) at (5.3,-1.55) {Flecha oculta};
+  \node[proceso] (p1) at (0,-3.2) {giro con la \cref{eq:giro} (0 en la primera foto);\\
+    baja $=$ cabeceo meta $-$ cabeceo};
+  \node[decision] (q1) at (0,-4.85) {¿$|\mathrm{giro}|<5^\circ$\\y $|\mathrm{baja}|<6^\circ$?};
+  \node[extremo] (e2) at (5.3,-4.85) {$\bullet$ verde: «¡Saca la foto!»};
+  \node[decision] (q2) at (0,-6.6) {¿$|\mathrm{giro}|\ge 5^\circ$?};
+  \node[extremo] (e3) at (5.3,-6.6) {$\rightarrow$ o $\leftarrow$ amarilla: «gira N° a la derecha»};
+  \node[extremo] (e4) at (0,-8.05) {$\downarrow$ o $\uparrow$ amarilla: «baja N°» o «sube N°»};
+  \draw[linea] (e0) -- (q0);
+  \draw[linea] (q0) -- node[rotulo, above] {no} (e1);
+  \draw[linea] (q0) -- node[rotulo, right] {sí} (p1);
+  \draw[linea] (p1) -- (q1);
+  \draw[linea] (q1) -- node[rotulo, above] {sí} (e2);
+  \draw[linea] (q1) -- node[rotulo, right] {no} (q2);
+  \draw[linea] (q2) -- node[rotulo, above] {sí} (e3);
+  \draw[linea] (q2) -- node[rotulo, right] {no} (e4);
+\end{tikzpicture}
+\caption[El algoritmo de la flecha]{El algoritmo de la flecha (paso 5). Primero se corrige el giro y
+  después la inclinación. Hay meta cuando la guía es de tipo «girar», o «primera» con un cabeceo
+  pedido.}\label{fig:flecha}
+\end{figure}

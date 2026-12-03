@@ -1,0 +1,29 @@
+% Niveles del árbol del mundo de la casa HM3D 00861 y tres renglones de su memoria, al ancho de una columna.
+\begin{tikzpicture}[flujo, font=\scriptsize, node distance=4.5mm and 3.6mm,
+    nivel/.style={caja=cmundo, text width=1.08cm, minimum height=7.5mm, inner sep=2pt, font=\scriptsize}]
+  \node[nivel] (casa) {\textbf{casa}\\1};
+  \node[nivel, right=of casa] (pl) {\textbf{plantas}\\\HmPlantas};
+  \node[nivel, right=of pl] (pz) {\textbf{piezas}\\\HmPiezas};
+  \node[nivel, right=of pz] (ar) {\textbf{áreas}\\\HmAreas};
+  \node[nivel, right=of ar] (ob) {\textbf{objetos}\\\HmObjetos};
+  \node[caja=cvivo, text width=1.75cm, minimum height=7.5mm, inner sep=2pt, font=\scriptsize, below=7mm of pz]
+    (zo) {\textbf{zonas de RCP}\\\HmZonas};
+  \draw[linea] (pl) -- (casa);
+  \draw[linea] (pz) -- (pl);
+  \draw[linea] (ar) -- (pz);
+  \draw[linea] (ob) -- (ar);
+  \draw[linea] (zo) -- node[rotulo, right, font=\scriptsize] {en} (pz);
+  \draw[linea] (zo.east) -| node[rotulo, below, pos=0.28, font=\scriptsize] {junto a (\HmJunto)} (ar.south);
+  \draw[linea, <->] (pz.north) ++(-0.28,0) -- ++(0,0.36) -- ++(0.56,0) node[rotulo, above, pos=0.5, font=\scriptsize]
+    {conecta con (\HmConexiones)} -- ++(0,-0.36);
+\end{tikzpicture}
+
+\smallskip
+\begin{Verbatim}[fontsize=\fontsize{6.1}{7.4}\selectfont, frame=lines, framesep=1.5mm, rulecolor=\color{cmundo}]
+Pieza dormitorio 1 (8,20 m²), conecta con baño 2 (vano, 0,70 m),
+    pieza 4 (vano, 0,85 m).
+  zona de dormir en (-0,24; -7,11): chair o149, pillow o150,
+    exercise bike o151, bed o161.
+  zona RCP z3: 1,80 × 1,10 m en (-1,41; -6,93) (espacio justo),
+    junto a zona de dormir a 0,00 m.
+\end{Verbatim}

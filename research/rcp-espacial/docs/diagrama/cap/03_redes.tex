@@ -1,0 +1,402 @@
+\chapter{Las dos redes: MoGe-2 y Mask2Former}\label{cap:redes}
+\input{gen/cifras_cap3}
+
+Este capítulo amplía los pasos 12 a 16 de la \cref{fig:recorrido}: lo que pasa dentro del kernel de Kaggle,
+donde corren las dos redes neuronales del modelo del mundo. Mask2Former corre primero y le pone una clase
+a cada píxel; con su máscara se recortan las personas, y MoGe-2 pone un punto 3D en metros en cada píxel
+de la foto sin ellas. Cada una va con un diagrama de cómo funciona por dentro y con un ejemplo
+sobre lo que entregaron de verdad para la foto 1 de la vuelta del 25-11. En el PC no se corre ninguna
+red: las figuras y las tablas salen de \texttt{mapas.npz}, el archivo que devolvió el kernel, con el script
+\texttt{docs/diagrama/gen\_cap3.py}, que además comprueba las cuentas con \emph{asserts}.
+
+\section{Qué entra y qué sale}\label{sec:npz}
+
+El PC achica la foto a 1024~píxeles en su lado mayor, la endereza, le quita el EXIF y el GPS y la mete,
+en base64, dentro del script del kernel privado (\texttt{correr.py}, paso 11). La foto 1 llega como
+\TresAncho×\TresAlto, junto con su campo de visión horizontal, \TresFovX°, que sale del EXIF
+(\cref{sec:foto}). El kernel corre en CPU. Con las \TresNSeg{} fotos de la vuelta tardó entre \TresSegMin{} y
+\TresSegMax~s, contando la descarga de los modelos. Devuelve un solo archivo comprimido, que describe la
+\cref{tab:npz}.
+
+\paragraph{El orden nuevo.} Desde el 26-11 el kernel corre las redes en otro orden (pasos 13 a 16).
+Primero Mask2Former le pone una clase a cada píxel. Los píxeles de la clase \emph{person} se agrandan
+8~píxeles a lo alto y 6 a lo ancho y se pintan de gris 127, y MoGe-2 recibe esa foto, sin personas.
+Después, los puntos que caen dentro de la máscara se marcan como no válidos, aunque MoGe-2 les haya dado
+una profundidad, y la máscara se guarda en \texttt{mapas.npz} como \texttt{mascara\_personas}. Así el
+mapa del mundo guarda solo lo que no se mueve, y las personas se siguen aparte (\cref{cap:personas}). Si
+Mask2Former falla, la foto pasa entera y el kernel lo anota como error.
+
+\paragraph{La regresión.} Para comprobar que el cambio no altera lo demás, la foto 1 se volvió a correr
+con el kernel nuevo, en CPU, con los mismos bytes y el mismo campo de visión, \TresRegFov°. Como la foto
+no tiene personas, la máscara salió vacía, con \TresRegPersonasPx{} píxeles, y la salida es la misma del
+25-11: \TresRegValidosNuevo{} píxeles válidos en las dos corridas, \TresRegEtiqDist{} etiquetas distintas
+y una diferencia máxima entre puntos de \TresRegDifCm~cm. Tardó \TresRegSegNuevo~s, contra
+\TresRegSegViejo~s el 25-11. Lo que esta prueba no mide es cuánto cambia MoGe-2 alrededor de una persona
+pintada de gris. Eso lo midió la prueba de relleno, y recortar antes de MoGe-2 no la pasó: con siluetas
+sintéticas, el gris pasó \TresRelGrisPasa{} de \TresRelCasos{} casos y Telea, \TresRelTeleaPasa{}
+(\cref{sec:recorte}). La segunda prueba, con una persona real pegada en la foto, tampoco decidió el
+orden: ninguna variante propuso una zona invadida, pero solo una foto tenía zona y basta con no ver detrás
+de la persona para perderla. Lo que sí mostró es que recortar después, con MoGe-2 viendo a la persona,
+corre más la altura de la cámara. El orden lo deciden los tríos de la captura nueva
+(\cref{sec:mundo-datos}).
+
+\begin{table}[htbp]
+\centering
+\caption{Lo que devuelve el kernel en \texttt{mapas.npz}, para la foto 1.}\label{tab:npz}
+\small
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X l@{}}
+\toprule
+\textbf{Clave} & \textbf{Forma} & \textbf{Qué es} & \textbf{De}\\
+\midrule
+\texttt{rgb} & 1024×768×3 & La foto enderezada, sin el gris del recorte. & --\\
+\texttt{puntos} & 1024×768×3 & El punto 3D de cada píxel, en metros, en el marco de la cámara (OpenCV:
+  $x$ a la derecha, $y$ hacia abajo, $z$ hacia adelante). & MoGe-2\\
+\texttt{normales} & 1024×768×3 & La dirección perpendicular a la superficie en cada píxel, de largo 1.
+  & MoGe-2\\
+\texttt{valido} & 1024×768 & Si el píxel tiene geometría confiable y no lo tapa una persona. En la foto
+  1, el \TresValido~\%. & MoGe-2\\
+\texttt{intrinsecos} & 3×3 & La matriz $K$ de la cámara, normalizada por el ancho y el alto. & MoGe-2\\
+\texttt{etiquetas} & 1024×768 & Una de las 150 clases de ADE20K por píxel. & Mask2Former\\
+\texttt{nombres\_clases} & -- & Los nombres de esas 150 clases, en inglés. & Mask2Former\\
+\texttt{mascara\_personas} & 1024×768 & Los píxeles recortados: la clase \emph{person} agrandada. Desde el
+  26-11; en la foto 1, vacía. & Mask2Former\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La \cref{fig:foto1} muestra la foto 1 y tres de esas salidas: la profundidad, hacia dónde miran las
+superficies y la categoría que el núcleo saca de cada clase.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_foto1.png}
+\caption[La foto 1 y lo que entregan las dos redes]{La foto 1 de la vuelta del 25-11 y lo que entregan las
+  dos redes. (a) La foto, con los cinco píxeles de la \cref{tab:pixeles}. (b) La profundidad $Z$ de
+  MoGe-2: claro es cerca y oscuro, lejos. (c) Cuánto mira hacia arriba cada superficie, según las
+  normales de MoGe-2: el piso y la mesa en blanco, los muros en gris y el techo en negro. (d) La categoría
+  que el núcleo asigna a la clase de Mask2Former.}\label{fig:foto1}
+\end{figure}
+
+\section{MoGe-2: un punto 3D por píxel}\label{sec:moge}
+
+\subsection{El problema}
+
+Una sola foto no dice a qué distancia están las cosas. Un pasillo de 5~m fotografiado de cerca y una
+maqueta fotografiada de muy cerca pueden dar la misma imagen. MoGe-2 resuelve esa ambigüedad en tres
+partes. Primero, la red predice la forma de la escena salvo dos números: la escala y un desplazamiento
+en profundidad (lo que se llama un mapa de puntos afín). Segundo, la red predice la escala aparte, desde
+un resumen de toda la imagen. Tercero, sin red, una cuenta geométrica encuentra el desplazamiento que
+hace calzar esa forma con la cámara. La \cref{fig:moge} lo dibuja, y lo que sigue sale del código de
+MoGe en el commit fijado por el kernel (\texttt{b942f00}, la última versión antes de MoGe-3), con los pesos
+\texttt{Ruicheng/moge-2-vitl-normal}. Desde el 26-11, la foto que recibe MoGe-2 tiene a las personas
+pintadas de gris. La red no sabe que ese gris es un hueco y le pone una profundidad como a cualquier otra
+superficie; por eso lo que cae dentro de la máscara se descarta después, en el kernel.
+
+\begin{figure}[p]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    proceso/.default=5.4cm, datos/.default=4.6cm, node distance=5mm]
+  \node[datos] (f0) {Foto de 768×1024 (RGB), con las personas en gris};
+  \node[proceso, below=of f0] (f1) {Reescala a un múltiplo de 14 píxeles por lado y normaliza los
+    colores con la media y la desviación de ImageNet};
+  \node[proceso, below=of f1] (f2) {Codificador DINOv2 ViT-L: un token por cada parche de 14×14
+    píxeles, más un token de resumen (CLS)};
+  \node[proceso, below=of f2] (f3) {Agrega a los rasgos las coordenadas de cada punto en el plano de
+    la imagen, en 5 resoluciones};
+  \node[proceso, below=of f3] (f4) {Cuello convolucional, común a las tres cabezas};
+  \node[proceso=1.5cm, minimum height=1.25cm, below=7mm of f4] (h2) {Normales};
+  \node[proceso=1.5cm, minimum height=1.25cm, left=3mm of h2] (h1) {Puntos afines
+    $(\tilde x,\tilde y,\tilde z)$};
+  \node[proceso=1.5cm, minimum height=1.25cm, right=3mm of h2] (h3) {Máscara (sigmoide)};
+  \node[proceso, below=7mm of h2] (f5) {Interpola las tres salidas a 768×1024};
+  \node[proceso, below=11mm of f5] (f6) {Focal: sale del campo de visión dado, \TresFovX°};
+  \node[proceso, below=of f6] (f7) {Desplazamiento $t$: mínimos cuadrados de la \cref{eq:corrimiento},
+    en una grilla de 64×64};
+  \node[proceso, below=of f7] (f8) {Profundidad $Z=\tilde z+t$, y cada punto se rehace sobre el rayo
+    de su píxel (\cref{eq:rayo})};
+  \node[proceso, below=of f8] (f9) {Multiplica puntos y profundidad por $s$};
+  \node[proceso, below=of f9] (f10) {Máscara $>0{,}5$ y $Z>0$; fuera de ella, punto infinito};
+  \node[datos, below=of f10] (f11) {\texttt{puntos}, \texttt{normales}, \texttt{valido}, $K$};
+  \node[proceso=2.6cm, right=1.3cm of f2] (s1) {Token CLS $\rightarrow$ MLP $\rightarrow$
+    $s=e^{(\cdot)}$, la escala en metros};
+  % franjas
+  \coordinate (b) at ($(f5.south)!0.5!(f6.north)$);
+  \draw[black!40] ($(b)+(-5.9,0)$) -- ($(b)+(7.3,0)$);
+  \node[rotulo, font=\footnotesize\itshape, anchor=north east, align=right] at ($(f0.west)+(-0.25,0.35)$)
+    {La red\\(Kaggle)};
+  \node[rotulo, font=\footnotesize\itshape, anchor=north east, align=right] at ($(b)+(-2.95,-0.15)$)
+    {Después de la red,\\sin aprender nada\\(\texttt{infer})};
+  % flechas
+  \draw[linea] (f0) -- (f1);
+  \draw[linea] (f1) -- (f2);
+  \draw[linea] (f2) -- (f3);
+  \draw[linea] (f3) -- (f4);
+  \draw[linea] (f4.south) -- ++(0,-4.5mm) -| (h1.north);
+  \draw[linea] (f4) -- (h2);
+  \draw[linea] (f4.south) -- ++(0,-4.5mm) -| (h3.north);
+  \draw (h1.south) -- ++(0,-4.5mm) -| (h3.south);
+  \draw[linea] (h2) -- (f5);
+  \draw[linea] (f2) -- (s1);
+  \draw[linea] (f5) -- (f6);
+  \draw[linea] (f6) -- (f7);
+  \draw[linea] (f7) -- (f8);
+  \draw[linea] (f8) -- (f9);
+  \draw[linea] (f9) -- (f10);
+  \draw[linea] (f10) -- (f11);
+  \draw[linea] (s1.south) |- (f9.east);
+\end{tikzpicture}
+\caption[MoGe-2 por dentro]{MoGe-2 por dentro (paso 15). Arriba, lo que hace la red; abajo, las
+  cuentas de \texttt{infer} que convierten su salida en puntos en metros. Con la focal conocida, solo
+  hay que buscar el desplazamiento $t$. Código: \texttt{moge/model/v2.py} de MoGe, funciones
+  \texttt{forward} e \texttt{infer}.}\label{fig:moge}
+\end{figure}
+
+\subsection{El algoritmo}
+
+\paragraph{La red.} La foto se reescala para que quepa un número entero de parches de 14×14 píxeles y
+pasa por DINOv2, un transformer de visión grande (ViT-L) entrenado antes con millones de imágenes. Sale
+un vector por parche y un vector de resumen de toda la imagen, el token CLS. A los vectores de los
+parches se les agregan las coordenadas de cada punto en el plano de la imagen, para que la red sepa
+dónde está cada parche y qué proporción tiene la foto. Un cuello convolucional los sube de resolución y
+alimenta tres cabezas: una predice $(\tilde x,\tilde y,\tilde z)$ por píxel, salvo escala y
+desplazamiento; otra, la normal; y otra, la probabilidad de que el píxel tenga geometría (el cielo, por
+ejemplo, no la tiene). Aparte, un perceptrón pequeño toma el token CLS y predice la escala $s$, como
+exponencial para que siempre sea positiva.
+
+\paragraph{La cuenta del desplazamiento.} Si los puntos están bien, cada uno tiene que proyectarse en
+su propio píxel. Con la focal $f$ conocida, el único número libre es el desplazamiento $t$ en
+profundidad, y se elige el que mejor cumple esa proyección:
+\begin{equation}\label{eq:corrimiento}
+  t^\star = \arg\min_t \sum_i \left\lVert f\,\frac{(\tilde x_i,\ \tilde y_i)}{\tilde z_i + t} -
+  (u_i,\ v_i)\right\rVert^2,
+\end{equation}
+donde $(u_i, v_i)$ es la posición del píxel en el plano de la imagen. La suma corre sobre una grilla de
+64×64 dentro de la máscara y se resuelve con Levenberg--Marquardt.
+
+\paragraph{La reproyección.} Con $Z=\tilde z+t^\star$, MoGe-2 no usa el $(\tilde x,\tilde y)$ de la red:
+rehace cada punto sobre el rayo exacto de su píxel con la matriz $K$ y luego lo lleva a metros con $s$.
+Así, en coordenadas de píxel,
+\begin{equation}\label{eq:rayo}
+  X = \frac{u+\tfrac12-c_x}{f_x}\,Z,\qquad Y = \frac{v+\tfrac12-c_y}{f_y}\,Z,
+\end{equation}
+con $Z$ ya multiplicado por $s$. Para la foto 1, $K$ da $f_x=f_y=\TresFx$~píxeles y el centro en
+$(c_x, c_y) = (\TresCx, \TresCy)$. El campo de visión horizontal vuelve a dar \TresFovX° y el vertical,
+\TresFovY°, porque los píxeles son cuadrados.
+
+\subsection{Ejemplo: cinco píxeles de la foto 1}
+
+La \cref{tab:pixeles} sigue cinco píxeles, marcados en la \cref{fig:foto1}a. El script los elige solo:
+para cada clase, el píxel más central de la zona que lleva esa clase, lejos de sus bordes; para el piso y
+la mesa, además, entre los que miran hacia arriba.
+
+\begin{table}[htbp]
+\centering
+\caption[Cinco píxeles de la foto 1, de la imagen al punto 3D]{Cinco píxeles de la foto 1, de la imagen
+  al punto 3D. La distancia es desde la cámara; la altura es sobre el piso que ajustó el núcleo; la
+  última columna es el ángulo entre la normal del píxel y la vertical.}\label{tab:pixeles}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}r l l c c r r r@{}}
+\toprule
+ & & & \textbf{Píxel} & \textbf{Punto $(X;Y;Z)$} & \textbf{Dist.} & \textbf{Altura} & \textbf{Normal}\\
+\textbf{N.º} & \textbf{Clase} & \textbf{Categoría} & $(u, v)$ & \textbf{(m)} & \textbf{(m)} & \textbf{(m)} &
+  \textbf{(°)}\\
+\midrule
+\filasgen{gen/tab_pixeles.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{El píxel 1, paso a paso.} Está en el piso, en $(u,v)=(\TresEjU, \TresEjV)$, y MoGe-2 le da
+una profundidad de $Z=\TresEjZ$~m. Con la \cref{eq:rayo},
+\begin{equation*}
+  X = \frac{\TresEjDu}{\TresFx}\cdot\TresEjZ = \TresEjX~\text{m},\qquad
+  Y = \frac{\TresEjDv}{\TresFx}\cdot\TresEjZ = \TresEjY~\text{m}.
+\end{equation*}
+Es decir, el punto está unos 16~cm a la derecha del eje de la cámara y 1,57~m por debajo de él. El
+núcleo encontró el piso con normal $n$ = (\TresNx; \TresNy; \TresNz) y la cámara a $d=\TresAlturaCam$~m
+sobre él, así que la altura de cualquier punto es $h=n\cdot P+d$. Para el píxel 1 da 0,00~m: está sobre
+el piso, como debe. Para todos los píxeles de la foto, el script comprueba que cada punto cae sobre su
+píxel con la \cref{eq:rayo}; el error máximo es \TresErrProy~píxeles, porque MoGe-2 los construye así.
+
+\paragraph{Lo que dice la tabla.} El techo (píxel 3) queda a 2,41~m sobre el piso y la cubierta de la
+mesa (píxel 5) a 0,75~m: medidas comunes en un departamento. La pared del fondo (píxel 2) está a 5~m. Las
+normales también calzan: el piso, el techo, la silla y la mesa miran casi en la vertical (3° o menos) y
+la pared está a 87° de ella, casi perpendicular.
+
+\subsection{Cómo saber si acertó}
+
+No hay medidas tomadas con huincha de esta pieza, así que la foto 1 se revisa por consistencia, con tres
+pruebas que salen de los mismos datos:
+\begin{itemize}[itemsep=2pt]
+  \item \textbf{El piso es plano.} El plano ajustado a los píxeles con la etiqueta piso tiene un error
+    cuadrático medio de \TresRmsPiso~cm, y el \TresPisoCinco~\% de esos píxeles queda a menos de 5~cm.
+    Como el plano se ajustó a esos mismos píxeles, esto mide qué tan plano sale el piso de MoGe-2, no si
+    está a la altura correcta.
+  \item \textbf{Las dos cabezas coinciden.} Las normales salen de una cabeza y el plano, de los puntos de
+    otra. En el piso, la mediana del ángulo entre las dos es \TresAngPisoMed° y el 90~\% queda bajo
+    \TresAngPisoNov°.
+  \item \textbf{La escala es creíble.} La cámara queda a \TresAlturaCam~m, el techo a \TresTechoMed~m y
+    la mesa a 0,75~m. Es la prueba más débil, porque la escala $s$ la adivina la red desde el token CLS.
+\end{itemize}
+La prueba que falta es barata: medir con una huincha la altura del techo y de la mesa. Si el techo mide
+2,41~m, la escala de esta foto está bien; si mide 2,60~m, MoGe-2 achicó la pieza en un 7~\%, y ese error
+pasa entero a la grilla y a las zonas de RCP.
+
+\section{Mask2Former: una clase por píxel}\label{sec:mask}
+
+\subsection{El problema}
+
+El núcleo necesita saber qué es cada píxel: piso donde se puede acostar a alguien, un mueble, una
+persona, una escalera. Mask2Former elige, para cada píxel, una de las 150 clases de ADE20K, un conjunto
+de escenas de interiores y exteriores con clases como \emph{floor}, \emph{wall}, \emph{bed} o
+\emph{stairs}. El kernel usa \texttt{facebook/mask2former-swin-large-ade-semantic}, y su configuración
+dice cuántas piezas tiene cada etapa de la \cref{fig:mask}. Desde el 26-11 corre antes que MoGe-2, sobre
+la foto entera, porque su clase \emph{person} decide qué parte de la foto se recorta.
+
+\begin{figure}[p]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    proceso/.default=5.6cm, datos/.default=4.6cm, node distance=5mm]
+  \node[datos] (g0) {Foto de 768×1024 (RGB)};
+  \node[proceso, below=of g0] (g1) {Reescala a 384×384, sin mantener la proporción, y normaliza los
+    colores};
+  \node[proceso, below=of g1] (g2) {Codificador Swin-L: cuatro etapas con atención en ventanas de
+    12×12; rasgos en cuatro escalas};
+  \node[proceso, below=of g2] (g3) {Decodificador de píxeles: 6 capas de atención deformable
+    multiescala; un vector de 256 por píxel};
+  \node[proceso, below=of g3] (g4) {Decodificador transformer: 100 consultas y 9 capas; cada consulta
+    mira solo dentro de su máscara de la capa anterior};
+  \coordinate[below=9mm of g4] (qq);
+  \node[proceso=2.45cm, minimum height=1.25cm, anchor=north east] (q1) at ($(qq)+(-0.15,0)$)
+    {Clase de cada consulta: una de 150 o «nada»};
+  \node[proceso=2.45cm, minimum height=1.25cm, anchor=north west] (q2) at ($(qq)+(0.15,0)$)
+    {Máscara de cada consulta: $\sigma(e_q\cdot\text{rasgo})$};
+  \node[proceso, below=9mm of q1.south -| g4.south] (g5) {Lleva las máscaras a 384×384 y calcula el
+    puntaje de cada clase en cada píxel (\cref{eq:puntaje})};
+  \node[proceso, below=of g5] (g6) {Lleva los puntajes a 768×1024};
+  \node[proceso, below=of g6] (g7) {Etiqueta $=$ la clase con más puntaje};
+  \node[datos, below=of g7] (g8) {\texttt{etiquetas}: una clase de ADE20K por píxel};
+  \node[proceso, below=14mm of g8] (g9) {\texttt{categoria}: de 150 clases a 8 categorías
+    (\cref{tab:clases})};
+  % franjas
+  \coordinate (b) at ($(g8.south)!0.5!(g9.north)$);
+  \draw[black!40] ($(b)+(-5.9,0)$) -- ($(b)+(6.4,0)$);
+  \node[rotulo, font=\footnotesize\itshape, anchor=north east, align=right] at ($(g0.west)+(-0.35,0.35)$)
+    {La red\\(Kaggle)};
+  \node[rotulo, font=\footnotesize\itshape, anchor=north east, align=right] at ($(b)+(-3.05,-0.15)$)
+    {En el núcleo\\del PC, sin redes};
+  % flechas
+  \draw[linea] (g0) -- (g1);
+  \draw[linea] (g1) -- (g2);
+  \draw[linea] (g2) -- (g3);
+  \draw[linea] (g3) -- (g4);
+  \draw[linea] (g4.south) -- ++(0,-4.5mm) -| (q1.north);
+  \draw[linea] (g4.south) -- ++(0,-4.5mm) -| (q2.north);
+  \draw (q1.south) -- ++(0,-4.5mm) -| (q2.south);
+  \draw[linea] ($(q1.south)+(0,-4.5mm)$) -| ($(g5.north)$);
+  \draw[linea] (g3.east) -- ++(0.55,0) |- node[rotulo, pos=0.25, right] {rasgos} (q2.east);
+  \draw[linea] (g5) -- (g6);
+  \draw[linea] (g6) -- (g7);
+  \draw[linea] (g7) -- (g8);
+  \draw[linea] (g8) -- (g9);
+\end{tikzpicture}
+\caption[Mask2Former por dentro]{Mask2Former por dentro (paso 13). La red no clasifica píxel por
+  píxel: propone 100 regiones, le da una clase a cada una y después suma. El último paso corre en el
+  núcleo del PC (\texttt{estado\_mundo.py:71}).}\label{fig:mask}
+\end{figure}
+
+\subsection{El algoritmo}
+
+\paragraph{Regiones en vez de píxeles.} El procesador de imágenes del modelo lleva la foto a 384×384:
+la de 768×1024 queda achatada en vertical. El codificador Swin-L saca rasgos en cuatro escalas y el
+decodificador de píxeles los mezcla en un vector de 256 números por píxel. Después vienen 100
+consultas, que son 100 vectores aprendidos. Cada una termina representando una región de la imagen:
+de ella salen una clase (una de las 150 o «nada») y una máscara, que es el producto del vector de la
+consulta con el vector de cada píxel, pasado por una sigmoide. Lo propio de Mask2Former es la atención
+enmascarada: en cada una de las 9 capas del decodificador, cada consulta mira solo los píxeles de la
+máscara que tenía en la capa anterior, y así se concentra en su región.
+
+\paragraph{De regiones a una clase por píxel.} Para el mapa final, cada consulta $q$ vota por cada clase
+$c$ con su probabilidad de ser esa clase, ponderada por cuánto cubre el píxel $x$:
+\begin{equation}\label{eq:puntaje}
+  S_c(x) = \sum_{q=1}^{100} p_q(c)\,\sigma\big(m_q(x)\big),\qquad
+  \text{etiqueta}(x) = \arg\max_c S_c(x),
+\end{equation}
+donde $p_q$ es la probabilidad de clase de la consulta, sin la clase «nada», y $m_q(x)$ su máscara antes
+de la sigmoide. Las máscaras se llevan a 384×384 antes de la suma, y los puntajes, al tamaño de la foto
+antes de elegir el máximo (\texttt{post\_process\_semantic\_segmentation} de \texttt{transformers}). El kernel guarda solo la
+etiqueta ganadora: los puntajes, que dirían cuán segura estaba la red, se pierden.
+
+\subsection{Ejemplo: las clases de la foto 1}
+
+Mask2Former encontró \TresNClases{} clases distintas en la foto 1. La \cref{tab:clases} muestra las que
+cubren al menos el 0,5~\% de la imagen, la categoría que les da el núcleo y, gracias a MoGe-2, a qué
+altura sobre el piso quedan sus píxeles. Las otras \TresNResto{} clases suman el \TresPctResto~\%; entre
+ellas hay unos pocos píxeles de \emph{stove}, la cocina del fondo, que el núcleo marca como peligro por
+calor.
+
+\begin{table}[htbp]
+\centering
+\caption[Las clases de la foto 1 y su altura]{Las clases de la foto 1 que cubren al menos el 0,5~\% de
+  la imagen. La altura es la de sus píxeles sobre el piso ajustado: la mediana y el rango entre los
+  percentiles 10 y 90.}\label{tab:clases}
+\small
+\begin{tabular}{@{}l l l r r r@{}}
+\toprule
+ & & & \textbf{Píxeles} & \multicolumn{2}{c}{\textbf{Altura (m)}}\\
+\cmidrule(l){5-6}
+\textbf{Clase ADE20K} & \textbf{En español} & \textbf{Categoría} & \textbf{(\%)} & \textbf{mediana} &
+  \textbf{10~\% a 90~\%}\\
+\midrule
+\filasgen{gen/tab_clases.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+La categoría sale de listas fijas en \texttt{estado\_mundo.py:52}: \emph{floor} es suelo; \emph{table},
+elevado (una superficie alta, donde no se acuesta a nadie); \emph{wall}, \emph{ceiling} y
+\emph{poster} son estructura; y lo que no está en ninguna lista, como \emph{swivel chair} o
+\emph{refrigerator}, queda como otro. La tabla también muestra lo que una clase sola no
+dice: el techo está entero entre 2,40 y 2,44~m, mientras que la pared va de 0,44 a 2,24~m, porque los
+muebles tapan su parte baja.
+
+\subsection{Las dos redes se controlan entre sí}
+
+MoGe-2 y Mask2Former no se conocen: ninguna usa lo que predice la otra. Con el orden nuevo, Mask2Former
+solo decide qué píxeles se pintan de gris, y fuera de esa máscara las dos ven la misma foto; en la foto 1,
+que no tiene personas, la ven idéntica. Por eso que coincidan es una
+prueba, siempre que el piso no se saque de las etiquetas. El plano de la \cref{tab:pixeles} sí salió de
+ellas, así que para esta prueba el script lo busca de nuevo solo por geometría, como si no hubiera
+etiquetas. El resultado queda a \TresAngPlanos° y \TresDifPlanos~cm del anterior. Si se llama piso
+geométrico a los píxeles que MoGe-2 pone a menos de 3~cm de ese plano y con la normal a menos de 10° de
+la vertical, el \TresGeoConPiso~\% de ellos lleva la etiqueta piso de
+Mask2Former, y el \TresPisoConGeo~\% de los píxeles etiquetados piso cumple esa geometría. En la foto 1
+las dos redes están de acuerdo sobre dónde está el piso. En las tres fotos de la vuelta que casi no
+vieron piso, en cambio, el piso no salió de las etiquetas y la geometría sola tomó una pizarra o un muro
+(\cref{tab:gravedad}): sin piso a la vista, no había nada correcto que encontrar.
+
+\section{Lo que falta en las redes}\label{sec:falta-redes}
+
+\begin{description}[leftmargin=0pt,itemsep=4pt]
+  \item[Una foto no tiene paralaje.] Toda la profundidad sale de lo que la red aprendió, no de medir.
+    Lo lejano, como el paisaje del balcón, queda aplastado a pocos metros; para eso está la ronda 2 con
+    varias fotos (MapAnything).
+  \item[La escala se adivina.] Sale del token CLS, foto por foto. En las cuatro fotos buenas de la
+    vuelta, sacadas casi desde el mismo lugar, la cámara quedó entre 1,57 y 1,75~m sobre el piso
+    (\cref{tab:gravedad}): unos 18~cm de diferencia, que en parte es la escala de cada foto. Falta una
+    medida con huincha para saber cuánto se equivoca, y la ronda descarta las fotos cuya altura no
+    calza con la mediana.
+  \item[Mask2Former ve la foto achatada.] A 384×384 se pierden los objetos delgados, como cables o patas
+    de silla, y la foto queda deformada en vertical.
+  \item[Las clases son las de ADE20K.] No hay \emph{pizarra} ni \emph{colchoneta}: lo que no está en la
+    lista cae en la clase más parecida.
+  \item[No se guarda la confianza.] Solo viaja la clase ganadora. Guardar el puntaje máximo de la
+    \cref{eq:puntaje} permitiría tratar distinto un piso dudoso; no está propuesto todavía.
+  \item[El recorte no pasó la prueba.] Con siluetas sintéticas, recortar antes de MoGe-2 no cumplió los
+    umbrales en la mayoría de los casos, con gris y con Telea (\cref{sec:recorte}). La
+    regresión usó una foto sin personas. La segunda prueba pegó una persona real, recortada de otra foto,
+    y tampoco decidió el orden: lo deciden los tríos de la captura nueva.
+  \item[CPU.] Entre \TresSegMin{} y \TresSegMax~s por foto alcanza para el boceto, no para guiar en tiempo
+    real: eso pide GPU (Modal).
+\end{description}

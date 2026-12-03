@@ -1,0 +1,525 @@
+\chapter{El celular}\label{cap:celular}
+
+Este capítulo amplía los pasos 1 a 6 de la \cref{fig:recorrido}: cómo se conecta el celular, qué hace la
+página que abre Chrome, cómo mide hacia dónde apunta la cámara, cómo decide la flecha y cómo saca y
+manda la foto. Cada algoritmo va con un ejemplo hecho a mano. Los ejemplos de orientación usan ángulos
+elegidos para ilustrar; los de la meta, la flecha y la gravedad usan la vuelta real del 25-11-2026 (sesión
+\texttt{retq9642}, 7 fotos). Las tablas medidas salen del script \texttt{docs/diagrama/gen\_cifras.py}.
+
+\section{La conexión}\label{sec:conexion}
+
+El cable del celular está malo, así que todo pasa por adb inalámbrico. El PC no expone nada a la red:
+el servidor escucha solo en \texttt{127.0.0.1}, y \texttt{adb reverse} hace que el \texttt{localhost:8766}
+del celular llegue a ese puerto del PC por el túnel de adb. Como la página llega por
+\texttt{localhost}, Chrome la trata como un contexto seguro y deja usar la cámara sin HTTPS.
+La \cref{fig:conexion} muestra el algoritmo.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    proceso/.default=4.6cm]
+  \def\xm{0}\def\xd{5.6}\def\xi{-4.2}
+  \node[extremo] (n0) at (\xm,0) {\texttt{python en\_vivo.py}};
+  \node[proceso] (n1) at (\xm,-1.15) {Hilo \texttt{insistir}: un intento de conexión};
+  \node[decision] (q1) at (\xm,-2.7) {¿Primer intento\\y \texttt{--vincular}?};
+  \node[proceso=3.6cm] (n2) at (\xd,-2.7) {\texttt{adb pair} con el código; destino por mDNS
+    (\texttt{\_adb-tls-pairing}) o \texttt{--ip}};
+  \node[proceso] (n3) at (\xm,-4.45) {\texttt{adb devices}; si no hay ninguno, mDNS
+    \texttt{\_adb-tls-connect} hasta 20~s y \texttt{adb connect}};
+  \node[decision] (q2) at (\xm,-6.05) {¿Hay un\\celular?};
+  \node[proceso] (n4) at (\xm,-7.45) {Fija \texttt{ANDROID\_SERIAL}, prefiriendo IP:puerto};
+  \node[proceso] (n5) at (\xm,-8.7) {\texttt{adb reverse tcp:8766 tcp:8766}};
+  \node[decision] (q3) at (\xm,-10.0) {¿Funcionó?};
+  \node[proceso] (n6) at (\xm,-11.4) {\texttt{KEYCODE\_WAKEUP} y \texttt{am start} de Chrome\\en
+    \texttt{localhost:8766/celular}};
+  \node[extremo] (n7) at (\xm,-12.75) {Chrome pide el permiso de cámara};
+  \node[proceso=2.4cm] (r) at (\xi,-8.05) {Espera 10~s y vuelve a intentar, ya sin código};
+
+  \draw[linea] (n0) -- (n1);
+  \draw[linea] (n1) -- (q1);
+  \draw[linea] (q1) -- node[rotulo, above] {sí} (n2);
+  \draw[linea] (q1) -- node[rotulo, right] {no} (n3);
+  \draw[linea] (n2.south) |- node[rotulo, pos=0.25, right] {emparejó} (n3.east);
+  \draw[linea] (n3) -- (q2);
+  \draw[linea] (q2) -- node[rotulo, right] {sí} (n4);
+  \draw[linea] (n4) -- (n5);
+  \draw[linea] (n5) -- (q3);
+  \draw[linea] (q3) -- node[rotulo, right] {sí} (n6);
+  \draw[linea] (n6) -- (n7);
+  \draw[linea] (q2.west) -| node[rotulo, pos=0.2, above] {no} (r.north);
+  \draw[linea] (q3.west) -| node[rotulo, pos=0.2, below] {no} (r.south);
+  \draw[linea] (r.west) -- ++(-0.35,0) |- (n1.west);
+  \draw[linea] (n2.east) -- ++(0.35,0) |- node[rotulo, pos=0.25, right] {falla} (n1.east);
+\end{tikzpicture}
+\caption[La conexión del celular (paso 1)]{La conexión del celular (paso 1). El hilo reintenta cada 10~s
+  hasta lograrlo una vez; después ya no vigila la conexión. El código de vinculación se usa solo en el
+  primer intento. Código: \texttt{en\_vivo.py:252} y \texttt{:303}, \texttt{foto\_telefono.py:41} y
+  \texttt{:62}.}\label{fig:conexion}
+\end{figure}
+
+\paragraph{Ejemplo.} La primera vez, en el celular se activa \emph{Depuración inalámbrica} y se elige
+\emph{Vincular con código}. Con el código de seis cifras se corre
+\texttt{python en\_vivo.py --vincular CÓDIGO}. El PC busca por mDNS el servicio de vinculación, corre
+\texttt{adb pair} y espera la frase \texttt{Successfully paired}; después conecta. Si mDNS no encuentra
+el celular, se agrega \texttt{--ip IP:PUERTO}, copiado de la ventana de vinculación. Desde la segunda vez
+basta \texttt{python en\_vivo.py}: el celular ya está emparejado. Si la depuración inalámbrica está
+apagada, el PC escribe «reintento cada 10 s hasta que aparezca el celular» y sigue solo cuando se activa.
+
+Hay un detalle que la \cref{fig:conexion} deja a la vista: el hilo \texttt{insistir} termina con el primer
+éxito. Si después se corta el adb inalámbrico, la página del celular muestra «Sin conexión con el PC:
+reintentando…», pero el PC no vuelve a correr \texttt{adb reverse}. Hay que reponer el túnel a mano.
+Reiniciar \texttt{en\_vivo.py} con \texttt{--retomar} no pierde la ronda, pero vuelve a abrir la página del
+celular, y una página nueva es una sesión nueva (\cref{sec:pagina}); eso no se ha probado.
+
+\section{La página}\label{sec:pagina}
+
+La página del celular es un solo archivo HTML que sirve el propio PC (\texttt{en\_vivo.py:587}). Ocupa
+toda la pantalla con el video de la cámara, un texto arriba, la flecha al centro y el botón redondo
+abajo. Por dentro corre cuatro procesos a la vez, que se comunican por dos variables: \texttt{orient},
+la orientación más reciente, y \texttt{guia}, la última respuesta del PC. La \cref{fig:pagina} los
+dibuja y la \cref{tab:lazos} da sus parámetros.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    rotulo/.append style={font=\scriptsize}, proceso/.default=3.0cm, datos/.default=2.2cm]
+  \def\ca{1.7}\def\cb{5.55}\def\cc{9.4}\def\cd{13.25}
+  \node[rotulo, font=\footnotesize\itshape] at (\ca,0) {Al abrir la página};
+  \node[rotulo, font=\footnotesize\itshape] at (\cb,0) {Con cada evento\\de orientación};
+  \node[rotulo, font=\footnotesize\itshape] at (\cc,0) {Cada 700~ms};
+  \node[rotulo, font=\footnotesize\itshape] at (\cd,0) {Al tocar el botón};
+  % al abrir
+  \node[proceso] (a1) at (\ca,-1.25) {\texttt{getUserMedia}: cámara trasera, ideal 1920×1440};
+  \node[decision] (qa) at (\ca,-2.85) {¿Hay\\permiso?};
+  \node[proceso] (a3) at (\ca,-4.4) {\texttt{ImageCapture} sobre la pista y \texttt{wakeLock}};
+  \node[proceso] (a4) at (\ca,-6.1) {\texttt{enviar}, cada 125~ms: cuadro de 640~px, JPEG 0,6, a
+    \texttt{POST /api/cuadro}};
+  \node[extremo, align=center] (a5) at (\ca,-7.75) {Aviso del candado;\\botón apagado};
+  % orientacion
+  \node[proceso] (b1) at (\cb,-1.25) {Chrome entrega $\alpha$, $\beta$, $\gamma$ (W3C)};
+  \node[proceso] (b2) at (\cb,-2.85) {$f=-R\,\hat e_z$; rumbo y cabeceo (\cref{eq:rumbo})};
+  \node[datos] (or) at (\cb,-4.4) {\texttt{orient}};
+  % guia
+  \node[proceso] (c1) at (\cc,-1.25) {\texttt{GET /api/guia}};
+  \node[proceso] (c2) at (\cc,-2.85) {Texto de arriba: «Foto N: sigue la flecha…»};
+  \node[datos] (gu) at (\cc,-4.4) {\texttt{guia}};
+  \node[proceso=4.4cm] (pg) at ($(\cb,-6.1)!0.5!(\cc,-6.1)$) {\texttt{pintarGuia}: flecha y
+    cantidad (\cref{fig:flecha})};
+  % boton
+  \node[proceso] (d1) at (\cd,-1.25) {Apaga el botón y copia \texttt{orient} en \texttt{o}};
+  \node[proceso] (d2) at (\cd,-2.85) {\texttt{takePhoto} a la resolución máxima};
+  \node[proceso] (d3) at (\cd,-4.4) {\texttt{POST /api/foto} con sesión, rumbo y cabeceo};
+  \node[proceso] (d4) at (\cd,-6.1) {Estado: «Foto guardada…»; enciende el botón};
+
+  \draw[linea] (a1) -- (qa);
+  \draw[linea] (qa) -- node[rotulo, right] {sí} (a3);
+  \draw[linea] (a3) -- (a4);
+  \draw[linea] (qa.west) -- ++(-0.25,0) |- node[rotulo, pos=0.1, left] {no} (a5.west);
+  \draw[linea] (b1) -- (b2);
+  \draw[linea] (b2) -- (or);
+  \draw[linea] (c1) -- (c2);
+  \draw[linea] (c2) -- (gu);
+  \draw[linea] (or.south) -- (or.south |- pg.north);
+  \draw[linea] (gu.south) -- (gu.south |- pg.north);
+  \draw[linea] (or.west) -- ++(-0.4,0) |- ($(a4.north east)+(0,-0.15)$);
+  \draw[linea] (d1) -- (d2);
+  \draw[linea] (d2) -- (d3);
+  \draw[linea] (d3) -- (d4);
+  \draw[linea] (or.east) -- (7.48,-4.4) |- (11.45,-0.5) |- (d1.west);
+\end{tikzpicture}
+\caption[Los cuatro procesos de la página del celular]{Los cuatro procesos de la página del celular
+  (pasos 2 a 6). Comparten dos variables, \texttt{orient} y \texttt{guia}. La vista previa que sale
+  de \texttt{enviar} es solo para mirar en el PC: queda en memoria y no entra a la reconstrucción. El
+  detalle del botón está en la \cref{fig:foto}.}\label{fig:pagina}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Los procesos de la página del celular.}\label{tab:lazos}
+\small
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}p{2.6cm}
+  >{\raggedright\arraybackslash}X l@{}}
+\toprule
+\textbf{Proceso} & \textbf{Cuándo corre} & \textbf{Qué hace} & \textbf{Código}\\
+\midrule
+\texttt{iniciar} & Una vez, al cargar & Pide la cámara trasera a 1920×1440 ideal; crea el
+  \texttt{ImageCapture} y pide \texttt{wakeLock} para que la pantalla no se apague. Si falta el permiso
+  o \texttt{ImageCapture}, apaga el botón y lo dice. & \texttt{:662}\\
+\texttt{deviceorientation} & Cada evento del sensor (la frecuencia la pone Chrome) & Calcula rumbo y
+  cabeceo, los guarda en \texttt{orient} y repinta la flecha. & \texttt{:626}\\
+\texttt{leerGuia} & Cada 700~ms & Lee \texttt{/api/guia}, cambia el texto de arriba y repinta la
+  flecha. Si falla, sigue intentando. & \texttt{:650}\\
+\texttt{enviar} & Cada 125~ms como mínimo (unos 8 por segundo) & Achica el cuadro a 640~px en su lado
+  mayor, lo comprime en JPEG con calidad 0,6 y lo manda con rumbo y cabeceo (un decimal). Si falla,
+  avisa y espera 1~s. & \texttt{:683}\\
+Botón & Al tocarlo & Saca la foto completa y la manda con la sesión, el rumbo y el cabeceo (dos
+  decimales) del instante del toque. & \texttt{:703}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La sesión es un texto de 8 caracteres al azar que se crea cada vez que se carga la página
+(\texttt{retq9642} en la vuelta del 25-11). Sirve para detectar una página recargada: el giroscopio
+vuelve a cero y los rumbos de antes y después ya no calzan.
+
+\section{Hacia dónde apunta la cámara}\label{sec:orientacion}
+
+\subsection{Los ejes}
+
+Chrome entrega la orientación con el evento \texttt{deviceorientation} del W3C: tres ángulos $\alpha$,
+$\beta$ y $\gamma$ que giran los ejes del celular respecto a un marco fijo. En el celular, $x$ apunta a
+la derecha de la pantalla, $y$ hacia arriba y $z$ sale de la pantalla hacia la persona. En el marco fijo,
+$z$ apunta hacia arriba (contra la gravedad) y $x$, $y$ quedan en el plano horizontal. La
+\cref{fig:ejes} muestra los ejes, el cabeceo y el rumbo.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize}]
+  % (a) frente del celular
+  \begin{scope}
+    \draw[rounded corners=4pt, thick] (-0.8,-1.5) rectangle (0.8,1.5);
+    \draw[rounded corners=2pt] (-0.65,-1.2) rectangle (0.65,1.25);
+    \draw[->, thick] (0,0) -- (1.5,0) node[right] {$x$};
+    \draw[->, thick] (0,0) -- (0,2.1) node[above] {$y$};
+    \draw (0,0) circle (0.13); \fill (0,0) circle (0.04);
+    \node[below left] at (-0.05,-0.05) {$z$};
+    \node[align=center] at (0,-2.25) {(a) Frente: $z$ sale de la\\pantalla; la cámara trasera\\mira hacia $-z$};
+  \end{scope}
+  % (b) de costado
+  \begin{scope}[xshift=5.1cm, yshift=-0.6cm]
+    \draw (-1.6,-0.9) -- (2.6,-0.9);
+    \node[right] at (2.6,-0.9) {piso};
+    \draw[very thick] (0,0) -- ++(70:2.0);
+    \coordinate (c) at (70:1.0);
+    \draw[dashed] (c) -- ++(2.4,0);
+    \draw[->, thick] (c) -- ++(-20:2.2) node[right] {$f$};
+    \draw (c) ++(1.4,0) arc[start angle=0, end angle=-20, radius=1.4];
+    \node[right] at ($(c)+(1.45,-0.25)$) {$\theta$};
+    \draw[->] (-1.1,1.6) -- (-1.1,0.6) node[below] {$g$};
+    \node[align=center] at (0.5,-1.65) {(b) Costado: el cabeceo $\theta$\\es el ángulo de $f$ bajo\\la horizontal};
+  \end{scope}
+  % (c) desde arriba
+  \begin{scope}[xshift=10.6cm]
+    \draw[->] (0,0) -- (0,1.7) node[above] {$0^\circ$};
+    \draw[->, thick] (0,0) -- (55:1.7) node[above right] {$f_h$};
+    \draw[->] (0,0) -- (10:1.7) node[right] {meta};
+    \draw (0,0.9) arc[start angle=90, end angle=55, radius=0.9];
+    \node at (0.25,1.15) {$\psi$};
+    \draw[->] (55:1.25) arc[start angle=55, end angle=10, radius=1.25];
+    \node[right] at (30:1.3) {giro};
+    \fill (0,0) circle (0.06);
+    \node[align=center] at (0.3,-2.25) {(c) Arriba: el rumbo $\psi$ crece\\a la derecha; el cero es el\\del giroscopio, no el norte};
+  \end{scope}
+\end{tikzpicture}
+\caption[Los ejes del celular, el cabeceo y el rumbo]{Los ejes del celular, el cabeceo y el rumbo.
+  En (b) el ángulo está exagerado: la cámara apunta 20° hacia abajo, y en la vuelta del 25-11 apuntó
+  unos 9°. En (c) el giro que pide la flecha es la diferencia entre la meta y el rumbo.}\label{fig:ejes}
+\end{figure}
+
+\subsection{El algoritmo}
+
+La matriz que lleva los ejes del celular al marco fijo es
+\begin{equation}
+  R = R_z(\alpha)\,R_x(\beta)\,R_y(\gamma).
+\end{equation}
+La cámara trasera mira hacia $-z$ del celular, así que en el marco fijo apunta hacia la tercera columna
+de $R$ cambiada de signo. Con $c$ y $s$ como coseno y seno,
+\begin{equation}
+  f = -R\,\hat e_z =
+  \begin{pmatrix}
+    -(c_\alpha s_\gamma + s_\alpha s_\beta c_\gamma)\\
+    -(s_\alpha s_\gamma - c_\alpha s_\beta c_\gamma)\\
+    -c_\beta c_\gamma
+  \end{pmatrix}.
+\end{equation}
+El rumbo es el ángulo de $f$ en el plano horizontal y el cabeceo su ángulo bajo la horizontal:
+\begin{equation}\label{eq:rumbo}
+  \psi = \operatorname{atan2}(f_x, f_y) \bmod 360^\circ, \qquad
+  \theta = \arcsin(-f_z) = \arcsin(\cos\beta\cos\gamma).
+\end{equation}
+Así, $\psi$ crece al girar a la derecha y $\theta$ es positivo hacia abajo. La página hace exactamente
+estas cuentas en \texttt{en\_vivo.py:626}, con el seno acotado a $[-1,1]$.
+
+\paragraph{Ejemplo 1: celular derecho.} Con $\alpha=30^\circ$, $\beta=81^\circ$ y $\gamma=0^\circ$, el
+celular está vertical salvo 9° hacia adelante:
+\begin{align*}
+  f &= (-0{,}4938;\ 0{,}8554;\ -0{,}1564),\\
+  \psi &= \operatorname{atan2}(-0{,}4938;\ 0{,}8554) = -30{,}0^\circ \equiv 330{,}0^\circ,\\
+  \theta &= \arcsin(0{,}1564) = 9{,}0^\circ.
+\end{align*}
+Con $\gamma=0$ el rumbo es simplemente $360^\circ-\alpha$: $\alpha$ crece al girar a la izquierda y el
+rumbo, a la derecha.
+
+\paragraph{Ejemplo 2: el mismo celular un poco ladeado.} Con $\gamma=10^\circ$ y lo demás igual,
+\begin{equation*}
+  f = (-0{,}6367;\ 0{,}7555;\ -0{,}1541),\qquad \psi = 319{,}9^\circ,\qquad \theta = 8{,}9^\circ.
+\end{equation*}
+La regla ingenua «rumbo $=360^\circ-\alpha$» seguiría diciendo 330°, con 10° de error. Pasa porque, con
+el celular casi vertical, el eje $y$ del celular apunta hacia arriba y girar en $\gamma$ es girar a la
+izquierda o la derecha: $\alpha$ y $\gamma$ hacen casi lo mismo. Es el bloqueo de cardán, y por eso la
+página no usa los ángulos sueltos sino la dirección $f$ completa, que no tiene ese problema.
+
+\paragraph{Lo que no mide.} El rumbo es relativo. Chrome entrega la orientación sin el norte (el evento
+no absoluto), así que el cero queda donde lo fijó el sensor, cerca de donde se abrió la página, y deriva
+con el tiempo. El cabeceo, en cambio, se apoya en la gravedad y no deriva. El signo del rumbo se
+comprobó con el celular real el 25-11: al seguir la flecha, las fotos 2, 3 y 4 cayeron a menos de 2° de
+la meta (\cref{tab:vuelta}).
+
+\section{La meta y la flecha}\label{sec:flecha}
+
+\subsection{La meta}
+
+La meta la calcula el PC en el paso 10 (\texttt{planificador.py:35}) cada vez que llega una foto, y la
+página la lee en \texttt{/api/guia}. Para el rumbo usa solo los rumbos de las fotos anteriores y el campo
+de visión del EXIF:
+\begin{enumerate}[itemsep=2pt]
+  \item Marca como vistos los grados a menos de la mitad del campo de visión de alguna foto (bins de 1°).
+  \item Desde la primera foto avanza hacia la derecha hasta el primer grado no visto: ese es el borde.
+  \item Pone la meta de modo que la foto nueva comparta el 30~\% de su ancho con lo visto:
+    meta $=$ borde $+\ \mathrm{FOV}\cdot(0{,}5-0{,}30)$.
+\end{enumerate}
+
+\paragraph{Ejemplo: la meta de la foto 3.} Las fotos 1 y 2 se sacaron con rumbos 197,2° y 258,5°, y el
+gran angular ve 89,9° de ancho, o sea 45,0° a cada lado. Juntas cubren desde 152,3° hasta 303,5°. Desde
+la foto 1 hacia la derecha, el primer grado sin ver da el borde en 303,2°. La meta es
+$303{,}2 + 89{,}9\cdot 0{,}2 = 321{,}2^\circ$. La foto 3 cubriría entonces desde 276,2° hasta 366,2°, y
+los 27,0° entre 276,2° y 303,2° son el 30~\% de su ancho que ya se vio. La foto 3 real se sacó en
+319,6°, a 1,6° de esa meta.
+
+Para la inclinación, el planificador de hoy pide la de la primera foto, acotada entre 25° y 40° hacia
+abajo, y 30° para la primera. Ese tope se agregó después de la vuelta del 25-11: antes pedía la
+inclinación de la primera foto, lo que explica que todas salieran cerca de 9°. Con 9° entra poco piso, y
+en tres de las siete fotos el núcleo ni siquiera lo encontró (\cref{tab:gravedad}).
+
+\begin{table}[htbp]
+\centering
+\caption[La vuelta del 25-11: meta y rumbo de cada foto]{La vuelta del 25-11: meta y rumbo de cada foto,
+  en grados. La meta se recalculó con el planificador de hoy a partir de las fotos anteriores, porque la
+  página no guarda la meta que mostró. La diferencia es rumbo menos meta.}\label{tab:vuelta}
+\small
+\begin{tabular}{@{}r c r r r r@{}}
+\toprule
+\textbf{Foto} & \textbf{Hora} & \textbf{Meta} & \textbf{Rumbo} & \textbf{Diferencia} & \textbf{Cabeceo}\\
+\midrule
+\filasgen{gen/tab_vuelta.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+La \cref{tab:vuelta} muestra que la flecha funciona: cinco de las seis fotos guiadas quedaron a menos de
+5° de su meta. La foto 6 es la excepción. Se sacó 2,1~s después de la foto 5, en 84,2°, cuando la meta
+ya era 155,2°, y quedó 7° a la izquierda de la foto 5: parece un segundo toque sobre casi la misma vista,
+no un error de la flecha. Nada en la página
+impide sacar la foto cuando la flecha no está verde.
+
+\subsection{La flecha}
+
+La \cref{fig:flecha} es el algoritmo de \texttt{pintarGuia} (\texttt{en\_vivo.py:635}). Corre cada vez
+que cambia \texttt{orient} o \texttt{guia}. El giro se lleva al intervalo $[-180^\circ, 180^\circ)$ con
+\begin{equation}\label{eq:giro}
+  \mathrm{giro} = \big((\mathrm{meta} - \psi + 540^\circ) \bmod 360^\circ\big) - 180^\circ,
+\end{equation}
+para que la flecha siempre indique el camino corto.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    proceso/.default=5.2cm]
+  \node[extremo] (e0) at (0,0) {Cambió \texttt{orient} o \texttt{guia}};
+  \node[decision] (q0) at (0,-1.55) {¿Hay meta\\y orientación?};
+  \node[extremo] (e1) at (5.3,-1.55) {Flecha oculta};
+  \node[proceso] (p1) at (0,-3.2) {giro con la \cref{eq:giro} (0 en la primera foto);\\
+    baja $=$ cabeceo meta $-$ cabeceo};
+  \node[decision] (q1) at (0,-4.85) {¿$|\mathrm{giro}|<5^\circ$\\y $|\mathrm{baja}|<6^\circ$?};
+  \node[extremo] (e2) at (5.3,-4.85) {$\bullet$ verde: «¡Saca la foto!»};
+  \node[decision] (q2) at (0,-6.6) {¿$|\mathrm{giro}|\ge 5^\circ$?};
+  \node[extremo] (e3) at (5.3,-6.6) {$\rightarrow$ o $\leftarrow$ amarilla: «gira N° a la derecha»};
+  \node[extremo] (e4) at (0,-8.05) {$\downarrow$ o $\uparrow$ amarilla: «baja N°» o «sube N°»};
+  \draw[linea] (e0) -- (q0);
+  \draw[linea] (q0) -- node[rotulo, above] {no} (e1);
+  \draw[linea] (q0) -- node[rotulo, right] {sí} (p1);
+  \draw[linea] (p1) -- (q1);
+  \draw[linea] (q1) -- node[rotulo, above] {sí} (e2);
+  \draw[linea] (q1) -- node[rotulo, right] {no} (q2);
+  \draw[linea] (q2) -- node[rotulo, above] {sí} (e3);
+  \draw[linea] (q2) -- node[rotulo, right] {no} (e4);
+\end{tikzpicture}
+\caption[El algoritmo de la flecha]{El algoritmo de la flecha (paso 5). Primero se corrige el giro y
+  después la inclinación. Hay meta cuando la guía es de tipo «girar», o «primera» con un cabeceo
+  pedido.}\label{fig:flecha}
+\end{figure}
+
+\paragraph{Ejemplo, con el código de hoy.} Después de las fotos 1 y 2, la meta es 321,2° de rumbo y
+25,0° de cabeceo. La persona apunta en $\psi=300{,}0^\circ$ y $\theta=9{,}5^\circ$:
+\begin{itemize}[itemsep=2pt]
+  \item giro $=((321{,}2-300{,}0+540) \bmod 360)-180 = 21{,}2^\circ$. Como $|\mathrm{giro}|\ge5^\circ$, la
+    flecha es $\rightarrow$ y dice «gira 21° a la derecha».
+  \item Gira hasta $\psi=319{,}6^\circ$, el rumbo real de la foto 3: giro $=1{,}6^\circ$. Ahora
+    baja $=25{,}0-9{,}5=15{,}5^\circ$ y la flecha pasa a $\downarrow$ «baja 16°».
+  \item Inclina hasta $\theta\approx25^\circ$: los dos quedan bajo el umbral y aparece el punto verde.
+\end{itemize}
+La vuelta completa se ve en el paso a la foto 4. Con la meta en 23,2° y el celular todavía en 319,6°,
+la resta directa daría $-296{,}4^\circ$, pero la \cref{eq:giro} da $+63{,}6^\circ$: «gira 64° a la
+derecha», que es el camino corto.
+
+\section{La foto}\label{sec:foto}
+
+El video de la página es solo para apuntar: la foto que se procesa es otra captura, a la resolución
+máxima del sensor, con \texttt{ImageCapture.takePhoto}. La \cref{fig:foto} sigue esa foto desde el toque
+hasta la respuesta del PC, y la \cref{tab:respuestas} lista lo que puede contestar el servidor.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    proceso/.default=4.0cm]
+  \def\xa{0}\def\xb{6.6}\def\xc{11.6}
+  \node[rotulo, font=\footnotesize\itshape] at (\xa,0.6) {Celular};
+  \node[rotulo, font=\footnotesize\itshape] at (\xb,0.6) {Servidor en vivo del PC};
+  \node[extremo] (t0) at (\xa,0) {Toque en el botón};
+  \node[proceso] (t1) at (\xa,-1.15) {Apaga el botón; $o \leftarrow$ \texttt{orient}};
+  \node[proceso] (t2) at (\xa,-2.4) {\texttt{getPhotoCapabilities}: ancho y alto máximos};
+  \node[proceso] (t3) at (\xa,-3.75) {\texttt{takePhoto}: JPEG de 4000×3000 con EXIF
+    (orientación 6, 13~mm)};
+  \node[proceso] (t4) at (\xa,-5.15) {\texttt{POST /api/foto}\\\texttt{?sesion\&rumbo\&cabeceo}};
+  \node[proceso] (t5) at (\xa,-11.6) {«Foto guardada: 3000×4000 · 13~mm»; enciende el botón};
+  \node[decision] (s1) at (\xb,-1.15) {¿Ruta\\conocida?};
+  \node[decision] (s2) at (\xb,-2.75) {¿Tamaño\\válido y $\le$30~MB?};
+  \node[decision] (s3) at (\xb,-4.45) {¿Empieza con\\\texttt{FF D8}?};
+  \node[proceso=4.8cm] (s4) at (\xb,-5.95) {Rumbo y cabeceo: si no son números finitos,
+    quedan nulos};
+  \node[decision] (s5) at (\xb,-7.4) {¿Pillow lee\\la cabecera?};
+  \node[proceso=4.8cm] (s6) at (\xb,-8.95) {Guarda \texttt{vivo\_\ldots.jpg} y el \texttt{.json}
+    con tamaño, FOV, rumbo, cabeceo y sesión};
+  \node[proceso=4.8cm] (s7) at (\xb,-10.3) {Pasa la foto a la cola y a la guía (pasos 9 y 10)};
+  \node[proceso=4.8cm] (s8) at (\xb,-11.6) {Responde 200 con el JSON};
+  \node[extremo] (x1) at (\xc,-1.15) {404};
+  \node[extremo] (x2) at (\xc,-2.75) {400 o 413};
+  \node[extremo] (x3) at (\xc,-4.45) {400};
+  \node[extremo] (x4) at (\xc,-7.4) {400};
+  \draw[linea] (t0) -- (t1);
+  \draw[linea] (t1) -- (t2);
+  \draw[linea] (t2) -- (t3);
+  \draw[linea] (t3) -- (t4);
+  \draw[linea] (t4.east) -- ++(0.5,0) |- (s1.west);
+  \draw[linea] (s1) -- node[rotulo, right] {sí} (s2);
+  \draw[linea] (s2) -- node[rotulo, right] {sí} (s3);
+  \draw[linea] (s3) -- node[rotulo, right] {sí} (s4);
+  \draw[linea] (s4) -- (s5);
+  \draw[linea] (s5) -- node[rotulo, right] {sí} (s6);
+  \draw[linea] (s6) -- (s7);
+  \draw[linea] (s7) -- (s8);
+  \draw[linea] (s8) -- (t5);
+  \draw[linea] (s1) -- node[rotulo, above] {no} (x1);
+  \draw[linea] (s2) -- node[rotulo, above] {no} (x2);
+  \draw[linea] (s3) -- node[rotulo, above] {no} (x3);
+  \draw[linea] (s5) -- node[rotulo, above] {no} (x4);
+\end{tikzpicture}
+\caption[La foto, del toque a la respuesta]{La foto, del toque a la respuesta (pasos 6 a 9). La
+  orientación se copia en el instante del toque, antes de \texttt{takePhoto}. Si el servidor responde
+  un error, el celular muestra «No se pudo sacar la foto» con el motivo. Código:
+  \texttt{en\_vivo.py:703} en el celular, \texttt{:154} y \texttt{:67} en el PC.}\label{fig:foto}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Lo que responde el servidor a \texttt{POST /api/foto}.}\label{tab:respuestas}
+\small
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Código} & \textbf{Cuándo}\\
+\midrule
+404 & La ruta no es \texttt{/api/foto} ni \texttt{/api/cuadro}.\\
+400 & El \texttt{Content-Length} no es un número, el cuerpo no empieza con los bytes \texttt{FF D8} de
+  un JPEG, o Pillow no puede leer la foto («foto ilegible»).\\
+413 & La foto pesa más de 30~MB (2~MB para un cuadro de la vista previa). El servidor descarta hasta
+  64~MB del cuerpo para que el celular alcance a leer la respuesta.\\
+200 & La foto quedó guardada. Devuelve el JSON que se guardó junto a ella.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Ejemplo: la foto 1 de la vuelta.} El sensor entrega un JPEG de 4000×3000 con la etiqueta EXIF
+de orientación 6, que dice «girar 90° para verla derecha». El servidor solo lee la cabecera
+(\texttt{datos\_de\_foto}, \texttt{en\_vivo.py:99}) y, como la orientación es 5, 6, 7 u 8, intercambia
+ancho y alto: 3000×4000. La focal equivalente a 35~mm es 13~mm (la real es 1,74~mm). El campo de visión
+horizontal sale de la diagonal de 43,27~mm del formato de 35~mm:
+\begin{equation*}
+  a_{35} = 43{,}27\cdot\frac{3000}{\sqrt{3000^2+4000^2}} = 25{,}96~\text{mm},\qquad
+  \mathrm{FOV}_x = 2\arctan\frac{25{,}96/2}{13} = 89{,}92^\circ.
+\end{equation*}
+\noindent\begin{minipage}{\linewidth}
+\hspace*{\parindent}El JSON que queda junto a la foto, con la orientación del toque, es:
+
+\smallskip
+\hspace*{1cm}\begin{minipage}{0.85\linewidth}
+\footnotesize\ttfamily
+\{"nombre": "vivo\_20261125\_111249\_896.jpg",\\
+\hspace*{1ex}"ancho": 3000, "alto": 4000, "fov\_x": 89.92, "focal35": 13,\\
+\hspace*{1ex}"rumbo": 197.23, "cabeceo": 8.63, "sesion": "retq9642"\}
+\end{minipage}
+\end{minipage}
+
+\medskip\noindent
+Ese 89,92° es el que después recibe MoGe-2 como campo de visión conocido (\cref{fig:recorrido}, pasos 12 y 15).
+
+\section{La gravedad}\label{sec:gravedad}
+
+El cabeceo no es solo para la flecha: también dice dónde está el piso. En el marco de la cámara que
+usa el núcleo (OpenCV: $x$ a la derecha de la imagen, $y$ hacia abajo, $z$ hacia adelante), el vector
+«hacia arriba» es la tercera fila de $R$ con $y$ y $z$ cambiados de signo:
+\begin{equation}\label{eq:arriba}
+  u = \bigl(-\cos\beta\sin\gamma,\ -\sin\beta,\ -\cos\beta\cos\gamma\bigr),\qquad
+  \theta = -\arcsin u_z.
+\end{equation}
+No depende de $\alpha$: la gravedad no sabe hacia dónde mira la persona. Con el celular vertical
+($\beta=90^\circ$, $\gamma=0$) da $u=(0,-1,0)$, el «arriba» de la imagen. Con $\beta=60^\circ$ da
+$u=(0;\ -0{,}866;\ -0{,}5)$: la cámara mira 30° hacia abajo.
+
+Si el núcleo encontró bien el piso, la normal del plano $n$ tiene que coincidir con $u$. Hoy el JSON
+de cada foto trae solo $\theta$, no $\beta$ ni $\gamma$, así que se puede comparar una sola componente:
+el cabeceo del plano, $-\arcsin n_z$, contra el que midió el celular. La \cref{tab:gravedad} lo hace con
+las 7 fotos.
+
+\begin{table}[htbp]
+\centering
+\caption[El cabeceo del celular contra el del piso encontrado]{El cabeceo del celular contra el del piso
+  que encontró el núcleo, en la vuelta del 25-11. La altura es la de la cámara sobre ese plano. El
+  ladeo del plano, $\arcsin n_x$, no se puede comparar porque el celular no manda $\gamma$.}
+  \label{tab:gravedad}
+\small
+\begin{tabular}{@{}r l r r r r r@{}}
+\toprule
+ & & \textbf{Altura} & \multicolumn{2}{c}{\textbf{Cabeceo (°)}} & \textbf{Diferencia} & \textbf{Ladeo}\\
+\cmidrule(lr){4-5}
+\textbf{Foto} & \textbf{Piso por} & \textbf{(m)} & \textbf{celular} & \textbf{plano} & \textbf{(°)} &
+  \textbf{(°)}\\
+\midrule
+\filasgen{gen/tab_gravedad.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+Las cuatro fotos en que el piso salió de las etiquetas de Mask2Former difieren entre 0,0° y 5,6°, y la
+cámara queda entre 1,57 y 1,75~m sobre el piso, la altura de una persona de pie con el celular. Las tres
+en que el piso salió por geometría tomaron una pizarra o un muro: difieren más de 53° y sus alturas
+(1,01, 0,00 y 0,18~m) no tienen sentido. En estas 7 fotos, un umbral de 15° las separa sin error. Son
+las propuestas (a) y (b) de la \cref{sec:propuestas}: mandar $\beta$ y $\gamma$ con cada foto y usar $u$ dentro de la
+búsqueda del piso, no después.
+
+\section{Lo que falta en el celular}\label{sec:falta-celular}
+
+\begin{description}[leftmargin=0pt,itemsep=4pt]
+  \item[El rumbo deriva y se reinicia.] Es relativo y nadie lo corrige con imágenes. Si la página se
+    recarga, la sesión cambia y el cero también; hoy eso solo genera un aviso en la guía.
+  \item[La orientación se copia antes de la foto.] Se toma en el instante del toque, antes de
+    \texttt{takePhoto}, y no se midió cuánto tarda la captura. Si la persona se mueve en ese intervalo,
+    el rumbo guardado no es el de la foto. La propuesta (a) agrega muestras antes y después.
+  \item[El botón no espera el verde.] La foto 6 se sacó 71° fuera de la meta. Podría pedir una
+    confirmación cuando la flecha no está verde; no está propuesto todavía.
+  \item[Faltan $\beta$ y $\gamma$.] Sin ellos no se puede comprobar el ladeo del piso
+    (\cref{sec:gravedad}).
+  \item[El lente no se elige.] Chrome entregó el gran angular de 13~mm, pero la página no lo fija. Si
+    cambiara a mitad de la ronda, la guía avisa que hay lentes distintos, pero no lo impide.
+  \item[La conexión no se vigila.] Después del primer éxito, un corte del adb inalámbrico deja la
+    página sin PC hasta que alguien repone el túnel (\cref{sec:conexion}).
+\end{description}

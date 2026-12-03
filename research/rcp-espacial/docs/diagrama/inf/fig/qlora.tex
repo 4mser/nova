@@ -1,0 +1,20 @@
+% QLoRA en una capa: la base en 4 bits queda congelada y solo se entrenan A y B. Se usa en el informe y en el paper.
+\begin{tikzpicture}[flujo, font=\footnotesize, x=1cm, y=1cm]
+  \node[extremo] (x) at (0,0) {$x$};
+  \node[proceso=3.6cm, fill=black!12] (W) at (3.7,0.95) {$W_0$: pesos de la base en 4 bits, congelados};
+  \node[proceso=1.4cm] (A) at (2.75,-0.95) {$A$\\[-1pt]$r\times d$};
+  \node[proceso=1.4cm] (B) at (4.65,-0.95) {$B$\\[-1pt]$d\times r$};
+  \node[draw, circle, inner sep=1.2pt] (suma) at (6.9,0) {$+$};
+  \node[extremo] (h) at (8.3,0) {$h$};
+  \draw[linea] (x) |- (W);
+  \draw[linea] (x) |- (A);
+  \draw[linea] (A) -- (B);
+  \draw[linea] (W) -| (suma);
+  \draw[linea] (B) -| node[rotulo, right, pos=0.75] {$\times\,\alpha/r$} (suma);
+  \draw[linea] (suma) -- (h);
+  \draw[densely dashed] ($(A.south west)+(-0.12,-0.12)$) rectangle ($(B.north east)+(0.12,0.12)$);
+  \node[rotulo, anchor=north] at ($(A.south)!0.5!(B.south)+(0,-0.15)$) {solo se entrenan $A$ y $B$, con $r\ll d$};
+  \node[rotulo, anchor=west, align=left] at (9.0,0.35) {$h = W_0\,x + \dfrac{\alpha}{r}\,B\,A\,x$};
+  \node[rotulo, anchor=west, align=left, text width=3.6cm] at (9.0,-0.75)
+    {en cada proyección de la atención ($q$, $k$, $v$, $o$) y del MLP};
+\end{tikzpicture}

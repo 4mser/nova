@@ -1,0 +1,307 @@
+% Capítulo «El estado del mundo de la vuelta del 25-11»: las nubes de puntos y los grafos que salieron de verdad.
+% Figuras, tabla y cifras de gen_nubes.py (desde la raíz del repo; no corre redes).
+\input{gen/cifras_mundo}
+
+\chapter{El estado del mundo de la vuelta del 25-11}\label{cap:mundo}
+
+El \cref{cap:redes} explica qué hacen MoGe-2 y Mask2Former con un píxel. Este capítulo muestra lo que sale
+para la sala completa: la nube de puntos de cada foto, la grilla del piso que arma el núcleo y el grafo del estado
+del mundo, que es lo que lee el generador de problemas del \cref{cap:personas}. Todo sale de la vuelta real del
+25-11 (\MundoFotos{} fotos, sesión \texttt{retq9642}). Las figuras las dibuja \texttt{gen\_nubes.py} con la salida
+guardada del kernel de Kaggle y el núcleo actual del PC, sin correr ninguna red, y comprueba que el estado
+recién armado coincide con el \texttt{estado\_del\_mundo.json} que se guardó esa tarde.
+
+Esas fotos se tomaron antes del orden nuevo de las redes y no salía ninguna persona en ellas, así que aquí no
+se ve el recorte. Con el kernel nuevo, la foto~1 dio exactamente los mismos puntos y las mismas etiquetas
+(\cref{sec:recorte}). Los grafos se arman con las reglas de hoy (\cref{sec:mundo-cambios}). Los de esa tarde
+quedan guardados para comparar, y el texto dice dónde cambiaron.
+
+\section{La nube de una foto}\label{sec:nube-foto}
+
+MoGe-2 entrega un punto 3D por píxel: 786\,432 puntos para una foto de 768$\times$1024. El núcleo los pasa al
+marco del piso (origen en el piso bajo la cámara, $x$ a la derecha, $y$ hacia adelante, $z$ hacia arriba), y en
+ese marco se dibujan en la \cref{fig:nube-foto1}. Para que se vea el interior de la pieza se quita lo que está
+sobre \MundoTecho~m, que es el techo y las lámparas, y se dibuja una muestra de \MundoPuntosVista{} puntos.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_nube_foto1.png}
+\caption{La foto~1 de la vuelta (11:12:49). (a) La foto que entra a Kaggle. (b) La nube de MoGe-2 en el marco
+  del piso, vista desde atrás, a la izquierda y arriba de la cámara (el triángulo), con los colores de la foto.
+  (c) La misma nube coloreada por la categoría que da Mask2Former a cada píxel. (d) La grilla del piso que arma
+  el núcleo, vista desde arriba: verde libre, gris ocupado, rojo peligro y blanco desconocido.}
+\label{fig:nube-foto1}
+\end{figure}
+
+La nube conserva la forma de la sala: el pasillo hacia la cocina, la mesa azul a la izquierda, las sillas a la
+derecha y el refrigerador al fondo. La grilla de la \cref{fig:nube-foto1}d marca lo que la cámara vio como
+libre. Lo que tapa la mesa o queda fuera de cuadro sale blanco, porque nadie lo vio, y para la RCP no cuenta
+como libre.
+
+\section{El grafo del estado del mundo}\label{sec:grafo}
+
+El grafo resume la nube en objetos con nombre y relaciones entre ellos. Cada nodo es un objeto o una
+superficie, con su posición en el marco del piso. Una flecha «sobre» une un objeto con lo que lo sostiene. Una
+línea discontinua une dos objetos que están a menos de 0,9~m, con su distancia. El de la foto~1 tiene
+\MundoNodosUno{} nodos y \MundoAristasUno{} aristas (\cref{fig:grafo-foto1}).
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{\input{gen/grafo_foto1}}
+\caption{El grafo del estado del mundo de la foto~1, con las reglas de hoy. Abajo está el piso, que es el
+  marco de todo. Encima va lo que se apoya en él y más arriba lo que se apoya en eso. Bajo cada nombre
+  aparece el id del objeto y la altura de su centro.}
+\label{fig:grafo-foto1}
+\end{figure}
+
+El grafo de esa tarde traía dos rarezas. La primera: la silla \texttt{o5} quedaba «sobre» la silla
+\texttt{o9}, porque la segmentación partió la silla de escritorio en dos objetos, la parte de arriba y el
+resto. Con las reglas de hoy, nada queda sobre un objeto de su mismo tipo, así que esa flecha ya no está.
+\texttt{o5} y \texttt{o9} siguen como dos nodos, unidos por «junto a», hasta que el núcleo aprenda a juntar
+las partes de un mismo objeto. La segunda: la mesa \texttt{o4} no tiene flecha al piso, porque sus patas no
+se ven bajo el mantel y el núcleo solo pone «sobre el piso» a lo que llega a menos de 15~cm del suelo. Eso
+sigue igual, y está bien: nadie vio las patas. Astra propone marcar ese apoyo como inferido, distinto de uno
+visto. El grafo es tan bueno como la segmentación, y por eso la \cref{sec:foto-por-foto} muestra de qué
+parte de cada foto sale cada nodo.
+
+\subsection{El grafo con las personas}
+
+El mundo se arma sin personas y las personas se siguen aparte. Recién en el generador de problemas se juntan
+las dos capas: cada gemelo trae su posición en el mismo marco del piso, y el generador la ubica respecto de los
+objetos del grafo. La \cref{fig:grafo-personas} pone sobre el grafo de la foto~1 los gemelos del ejemplo del
+\cref{cap:personas}, con los roles que salen de \texttt{aviso.py}.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{\input{gen/grafo_foto1_personas}}
+\caption{Los gemelos del ejemplo del \cref{cap:personas} sobre el grafo de la foto~1 (recuadros discontinuos).
+  Cada uno apunta al objeto más cercano. El texto del aviso usa en cambio una referencia que se vea bien
+  (\MundoRefPaciente, para P1). Los roles
+  los da el generador con meta \MundoMetaEjemplo: quien comprime llega en \MundoLlegaComp~s y el DEA en
+  \MundoLlegaDea~s, caminando a 1,2~m/s.}
+\label{fig:grafo-personas}
+\end{figure}
+
+\section{Las siete fotos de la vuelta}\label{sec:siete-fotos}
+
+Las \cref{fig:vuelta-a,fig:vuelta-b} repiten lo mismo para cada foto de la vuelta: la foto, la nube por
+categoría, la planta y el grafo. La \cref{tab:mundo-vuelta} junta las cifras. De las \MundoFotos{} fotos,
+\MundoEnMapa{} entran al mapa de la ronda. Las otras \MundoFuera{} quedan fuera porque el núcleo no encontró el
+piso: dos miraban casi solo un muro o la pizarra (cámara a 0,00 y 0,18~m del «piso») y una tomó otro plano como
+piso (1,01~m contra 1,65~m de las demás). El 25-11 las sacaba la ronda, comparando alturas entre fotos. Hoy
+el núcleo las marca solo, foto por foto (\cref{sec:mundo-cambios}), y por eso su piso libre sale en cero. En las siete, todos los píxeles tienen un punto 3D: como no había
+personas, no se recortó nada. Con el orden nuevo, lo que tape una persona queda sin punto.
+
+\begin{table}[htbp]
+\centering
+\caption{El estado del mundo de cada foto de la vuelta del 25-11, con las reglas de hoy. Cámara: altura de la
+  cámara sobre el piso que encontró el núcleo. Piso por: cómo lo encontró; con $\dagger$, el núcleo de hoy rechaza ese plano.
+  Libre: piso visto y libre, en m². Grafo: nodos/aristas.}
+\label{tab:mundo-vuelta}
+\small
+\begin{tabular}{@{}rlrlrrrrl@{}}
+\toprule
+\textbf{Foto} & \textbf{Hora} & \textbf{Cámara (m)} & \textbf{Piso por} & \textbf{Libre} &
+  \textbf{Objetos} & \textbf{Grafo} & \textbf{Zonas} & \textbf{Mapa}\\
+\midrule
+\filasgen{gen/tab_mundo_vuelta.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_vuelta_a.png}
+\caption{Fotos 1 a 4 de la vuelta. Por fila: la foto, la nube por categoría (mismos colores que la
+  \cref{fig:nube-foto1}c), la planta del piso y el grafo (piso abajo, flechas «sobre», líneas discontinuas
+  «junto a»).}
+\label{fig:vuelta-a}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_vuelta_b.png}
+\caption{Fotos 5 a 7 de la vuelta. Las fotos 5 y 6 casi no tienen piso a la vista y el núcleo no lo
+  encuentra. La foto 7 es la única con una zona de RCP.}
+\label{fig:vuelta-b}
+\end{figure}
+
+\section{Foto por foto: qué vio cada una y qué grafo salió}\label{sec:foto-por-foto}
+
+Para leer un grafo hay que saber de qué parte de la foto sale cada nodo. Las
+\cref{fig:foto-por-foto1,fig:grafo-foto2,fig:grafo-foto3,fig:grafo-foto4,fig:grafo-foto5,fig:grafo-foto6,fig:grafo-foto7}
+marcan sobre cada foto los objetos que encontró Mask2Former, con el mismo id y el mismo color que su nodo. En
+cada una: (a) la foto con los objetos, (b) su grafo, donde la flecha es «sobre» y la línea discontinua es
+«junto a» con su distancia, y (c) una línea por nodo, con su centro en el marco del piso, su tamaño y en qué
+se apoya. Lo que no entra al grafo, como una lámpara colgada a más de 1,8~m, va en gris.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_grafo_foto1.png}
+\caption{Foto~1, la que mejor ve el piso: 144\,033 píxeles de piso, el 18~\% de la foto. La silla de
+  escritorio sale en dos pedazos, la parte de arriba (\texttt{o5}) y el resto (\texttt{o9}). La mesa
+  (\texttt{o4}) queda sin apoyo porque el mantel tapa las patas, y la lámpara (\texttt{o6}) queda fuera del
+  grafo por estar colgada a 2,05~m. El piso sale en dos pedazos, que el grafo junta en un nodo.}
+\label{fig:foto-por-foto1}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_grafo_foto2.png}
+\caption{Foto~2. El escritorio y la silla tapan casi todo el piso: quedan 0,2~m² libres, en tres
+  pedazos. Los dos computadores quedan sobre el escritorio. Del escritorio solo se ve la cubierta, y por eso
+  él mismo queda sin apoyo.}
+\label{fig:grafo-foto2}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_grafo_foto3.png}
+\caption{Foto~3, fuera del mapa. Mira la cortina y el escritorio, con 1\,122 píxeles de piso (el
+  0,14~\% de la foto), menos que los 7\,865 que pide el núcleo para usar el piso etiquetado. Por geometría tomó
+  la cubierta del escritorio como piso (cámara a 1,01~m). Con la regla de hoy el núcleo ve que ese plano no
+  es piso según la segmentación y no lo usa: no hay piso libre ni apoyos.}
+\label{fig:grafo-foto3}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_grafo_foto4.png}
+\caption{Foto~4. Mira hacia el balcón por la puerta de vidrio, y el piso que encontró es el del balcón,
+  afuera. La cámara queda a 1,57~m, una altura creíble, así que la foto entra al mapa con piso de otra pieza,
+  aunque casi sin piso libre (0,02~m²). Varias etiquetas no calzan con lo que se ve: las dos «mesas» son
+  pedazos de 10 a 20~cm en la esquina. El 25-11, la mesa y la caja quedaban una sobre la otra; con la regla de
+  hoy, ya no.}
+\label{fig:grafo-foto4}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_grafo_foto5.png}
+\caption{Foto~5, fuera del mapa. Mira la pizarra, con 2\,662 píxeles de piso. El plano que tomó como piso
+  pasa casi por la cámara (0,00~m), y el núcleo de hoy lo rechaza.}
+\label{fig:grafo-foto5}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_grafo_foto6.png}
+\caption{Foto~6, fuera del mapa. La misma pizarra, con 36 píxeles de piso; el plano quedó a 0,18~m de la
+  cámara. Las fotos 5 y 6 no fijan el piso, pero sirven para registrar una con otra: según Astra, SIFT
+  encuentra 227 pares de puntos entre ellas.}
+\label{fig:grafo-foto6}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_grafo_foto7.png}
+\caption{Foto~7, la única con una zona de RCP: 1,8$\times$1,1~m, espacio justo, a 3,0~m de la cámara, en el
+  piso entre la mesa y el refrigerador. Cuatro objetos quedan sobre la mesa (\texttt{o5}). El mueble de arriba
+  (\texttt{o3}) y el microondas (\texttt{o10}) quedan sin apoyo: uno cuelga del muro y el otro está sobre
+  algo que no se vio entero.}
+\label{fig:grafo-foto7}
+\end{figure}
+
+\FloatBarrier
+
+\section{La ronda unida}\label{sec:ronda-unida}
+
+\texttt{mapa\_vivo.py} une las fotos que entran al mapa con el giro del giroscopio de cada una y un radio
+supuesto de 30~cm entre el cuerpo y la cámara. Lo ocupado gana a lo libre. La \cref{fig:ronda} muestra el
+resultado: \MundoPuntosRonda{} puntos de \MundoEnMapa{} fotos y \MundoLibreRonda~m² de piso libre.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_ronda.png}
+\caption{La ronda unida. (a) Las nubes de las fotos que entran al mapa, giradas por su rumbo. (b) La planta
+  unida. Los triángulos negros son las cámaras de esas fotos y los grises, las que quedaron fuera.}
+\label{fig:ronda}
+\end{figure}
+
+La ronda unida tiene \MundoZonasRonda{} zonas de RCP, aunque la foto~7 sola tenía una. Lo comprobamos
+uniendo de a pares. La foto~7 sola da una zona. Con la~2 o con la~4, la zona sigue. Con la~1 desaparece, y
+con las cuatro también. Según Astra, la foto~1 ve ocupadas 123 de las 792 celdas de esa zona (15,5~\%), y al
+unir, lo ocupado le gana a lo libre.
+
+Falta saber cuál de las dos fotos tiene razón, y eso depende de la pose. La ronda supone que el celular
+gira sobre un círculo de 30~cm con el rumbo del giroscopio. Tomamos los 24 puntos que SIFT reconoce a la vez
+en las fotos~1 y~7. Con esas poses, el mismo punto de la pieza cae a 103~cm de sí mismo de una foto a la otra
+(mediana; 109~cm en el P80). El giro del giroscopio difiere solo 1,8° del que dan las imágenes (Astra), así
+que el error no viene de la deriva. Viene de la traslación supuesta y de la profundidad de cada foto. Con un
+metro de error, la zona de la foto~7 puede caer encima de la mesa de la foto~1. Por eso, en la versión del 7
+de diciembre, la zona de RCP se busca junto a la posición del gemelo del paciente (\cref{cap:personas}), y
+la ronda va a registrar las fotos entre sí antes de unirlas (\cref{sec:mundo-cambios}).
+
+\section{Lo que cambia en el algoritmo}\label{sec:mundo-cambios}
+
+Le pedimos a Astra (Codex, GPT-6.2) una ronda sobre el paso de las fotos a la nube y al grafo, con las siete
+fotos de la vuelta. Recalculó los estados, midió las fotos entre sí y propuso seis cambios en orden de
+impacto. Las cifras suyas que usa este capítulo las comprobamos con el código, salvo las que el texto le
+atribuye. La \cref{tab:mundo-cambios} dice qué ya está en el código y qué espera los datos nuevos.
+
+\begin{table}[htbp]
+\centering
+\caption{Los cambios al algoritmo de las nubes, en el orden de Astra.}
+\label{tab:mundo-cambios}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}X
+  >{\raggedright\arraybackslash}p{2.3cm}@{}}
+\toprule
+\textbf{Cambio} & \textbf{Qué arregla y cómo} & \textbf{Estado}\\
+\midrule
+1. Piso con rechazo & Fotos 3, 5 y 6. Por geometría, el plano no se usa si menos del 30~\% de sus puntos es
+  piso según la segmentación o si la cámara queda a menos de 0,5~m. Sin piso fiable no hay piso libre, zonas
+  ni apoyos, y la instrucción lo dice. Las cuatro fotos buenas quedan igual. & \est{EN USO} desde el 26-11\\
+2. Registrar las fotos & El metro de error entre las fotos~1 y~7. Pares SIFT entre fotos que se traslapan,
+  refinados con ICP; el rumbo del giroscopio como pista y la escala fijada con una medida con huincha. &
+  \est{PLAN} con datos nuevos\\
+3. Ocupación con evidencia & El conflicto de las 123 celdas. Cada foto suma evidencia (log-odds) con su
+  antigüedad; libre solo con dos vistas que lo confirmen, en vez de «lo ocupado gana». & \est{PLAN} con datos
+  nuevos\\
+4. Un id por objeto & La silla partida y el mismo objeto visto en dos fotos. Se unen por clase y solape de
+  huellas. & \est{PLAN} con datos nuevos\\
+5. Apoyos & El ciclo mesa--caja de la foto~4 y la silla sobre la silla de la foto~1. Quien sostiene tiene el
+  centro más abajo, es de otro tipo y tiene al menos la mitad de la huella. & \est{EN USO} desde el 26-11\\
+6. Grafo de la pieza, caminos y referencias & Un solo grafo para la ronda. Distancias caminables sobre la
+  grilla (\texttt{caminos.py}) y referencias grandes, a la altura de la vista y con artículo («a 1,2~m de la
+  mesa»). & \est{EN USO} caminos y referencias; el grafo único, con datos nuevos\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Con la zona buscada junto al gemelo, el grafo ahora rotula la distancia a la zona desde el paciente y no
+desde la cámara. Astra encontró ese error. Al revisar el núcleo apareció otro: el paciente sobre una cama podía
+quedar «sobre» el mueble equivocado cuando los objetos se ordenaban por tamaño. Los dos están corregidos y
+tienen su prueba.
+
+\section{Los datos nuevos}\label{sec:mundo-datos}
+
+Los cambios 2 a 4 no se pueden validar con esta vuelta: no hay nada medido con qué comparar. Con las
+mismas fotos no se sabe si la zona de la foto~7 era de verdad libre ni cuánto se movió el celular. Astra
+propone una captura de unas 30 fotos, sin video:
+
+\begin{itemize}
+  \item \textbf{Ronda vacía} desde un punto marcado: 12 fotos, una cada 30°, y una más repitiendo la primera
+    para medir el cierre. El celular va inclinado 25 a 35° hacia abajo, con un tercio de piso en cada foto.
+  \item \textbf{Dos puntos más}, a 0,6 a 1,0~m del primero, con 3 fotos cada uno que compartan dos tercios de
+    lo que se ve con las otras, incluyendo las patas de la mesa.
+  \item \textbf{Tres tríos con el celular quieto}: la pieza vacía, una persona de pie y la misma persona
+    acostada. Es el par que decide el recorte (\cref{sec:recorte}).
+  \item \textbf{Dos fotos con una caja medida} dentro del rectángulo de RCP: lo que nunca puede salir libre.
+  \item \textbf{Con huincha}: la altura del celular en cada punto y la distancia entre puntos, seis esquinas,
+    los pasos entre la mesa, la silla y la pared, y un rectángulo de 2,00$\times$1,30~m marcado en el piso
+    (diagonales de 2,385~m) con el de 1,80$\times$1,10~m adentro.
+\end{itemize}
+
+La regla para aprobar es la misma de la prueba del recorte: ninguna zona de RCP puede caer sobre la caja ni
+sobre un mueble medido. Después se cuenta cuántos rectángulos libres recuperó el sistema y cuántas veces se
+abstuvo.
+
+\section{Lo que falta ver}\label{sec:mundo-falta}
+
+\begin{itemize}
+  \item Una foto real con una persona, para ver el recorte en la nube: queda un hueco donde estaba la persona.
+    Hace falta una foto, no un video.
+  \item Cada foto tiene además una vista 3D que se puede girar en el navegador, en la carpeta de resultados de
+    la foto: \nolinkurl{resultados/<foto>/vista_3d.html}.
+\end{itemize}

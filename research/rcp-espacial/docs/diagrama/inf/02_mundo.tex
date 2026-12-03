@@ -1,0 +1,82 @@
+\chapter{De una foto al grafo del mundo}\label{cap:mundo}
+
+\section{El recorrido de una foto}
+
+La \cref{fig:recorrido} sigue una foto en 29 pasos, por cinco lugares: el celular, el servidor en vivo del
+PC, Kaggle, el núcleo del PC y el mapa de la ronda. El celular saca la foto con su orientación; el PC la
+guarda y calcula hacia dónde apuntar la siguiente; Kaggle corre las dos redes; el núcleo, que es solo
+geometría y reglas, encuentra el piso, arma la grilla y busca zonas de RCP; y el mapa une las fotos de la
+ronda. Lo que tapa una persona queda como desconocido, nunca como libre.
+
+\input{inf/fig/recorrido}
+
+\section{El celular}\label{sec:celular}
+
+El celular abre una página que sirve el propio PC (\cref{fig:conexion}). La página corre cuatro procesos a la
+vez (\cref{fig:pagina}): lee la orientación, pide la meta, dibuja la flecha y saca la foto. De la matriz de
+rotación $R$ del celular sale hacia dónde mira la cámara, $f=-R\,\hat e_z$, y con ella el rumbo $\psi$ y el
+cabeceo $\theta$ (\cref{fig:ejes}):
+\begin{equation}\label{eq:rumbo}
+  \psi = \operatorname{atan2}(f_x, f_y) \bmod 360^\circ, \qquad
+  \theta = \arcsin(-f_z).
+\end{equation}
+La flecha le dice a la persona cuánto girar para llegar a la meta, siempre por el camino corto
+(\cref{fig:flecha}):
+\begin{equation}\label{eq:giro}
+  \mathrm{giro} = \big((\mathrm{meta} - \psi + 540^\circ) \bmod 360^\circ\big) - 180^\circ.
+\end{equation}
+Al tocar el botón, la orientación se copia en ese instante y la foto viaja al PC con ella
+(\cref{fig:foto}). En la vuelta real del 25-11 la cámara apuntó unos 9° hacia abajo.
+
+\input{inf/fig/conexion}
+\input{inf/fig/pagina}
+\input{inf/fig/ejes}
+\input{inf/fig/flecha}
+\input{inf/fig/foto}
+
+\section{Las dos redes}\label{sec:redes}
+
+Las únicas redes neuronales del mundo corren en un kernel privado de Kaggle, en un orden fijo. Primero
+Mask2Former~\cite{mask2former} le pone una de las 150 clases de ADE20K a cada píxel; si ve una persona, esa
+zona se agranda y se rellena de gris. Después MoGe-2~\cite{moge2} recibe la foto sin personas y entrega un punto
+3D por píxel. La \cref{fig:foto1} muestra lo que sale de la foto~1 de la vuelta.
+
+\input{inf/fig/foto1}
+
+\paragraph{MoGe-2} (\cref{fig:moge}). Un codificador de imagen predice, para cada píxel, un punto salvo una
+escala $s$ y un desplazamiento $t$. Con la focal $f$ conocida, $t$ se elige para que cada punto se proyecte en
+su propio píxel,
+\begin{equation}\label{eq:corrimiento}
+  t^\star = \arg\min_t \sum_i \left\lVert f\,\frac{(\tilde x_i,\ \tilde y_i)}{\tilde z_i + t} -
+  (u_i,\ v_i)\right\rVert^2,
+\end{equation}
+y después cada punto se rehace sobre el rayo exacto de su píxel, con $Z=s\,(\tilde z+t^\star)$:
+\begin{equation}\label{eq:rayo}
+  X = \frac{u+\tfrac12-c_x}{f_x}\,Z,\qquad Y = \frac{v+\tfrac12-c_y}{f_y}\,Z.
+\end{equation}
+La escala $s$ la adivina la red desde la imagen. Ese es su punto débil, como muestra la
+\cref{sec:redes-verdad}.
+
+\paragraph{Mask2Former} (\cref{fig:mask}). No clasifica píxel por píxel: propone 100 regiones, le da una clase
+a cada una y después suma. Cada región $q$ vota por la clase $c$ en el píxel $x$ con su probabilidad $p_q(c)$,
+pesada por cuánto lo cubre su máscara $m_q$:
+\begin{equation}\label{eq:puntaje}
+  S_c(x) = \sum_{q=1}^{100} p_q(c)\,\sigma\big(m_q(x)\big),\qquad
+  \text{etiqueta}(x) = \arg\max_c S_c(x).
+\end{equation}
+El núcleo agrupa las 150 clases en ocho categorías que sirven para una RCP: piso, blando, firme elevado,
+peligro, estructura, persona, otro y sin etiqueta.
+
+\input{inf/fig/moge}
+\input{inf/fig/mask}
+
+\section{El grafo del estado del mundo}\label{sec:grafo}
+
+Con la nube y las categorías, el núcleo ajusta el plano del piso, pasa la foto a ese marco, arma una grilla de
+5~cm con lo libre, lo ocupado y lo desconocido, y busca zonas de RCP. El resultado es un grafo: el piso abajo,
+los objetos sobre él y, aparte, los gemelos de las personas, que apuntan al objeto más cercano
+(\cref{fig:grafo-personas}). En una casa entera el grafo crece en niveles: casa, planta, pieza, área y objeto,
+con las conexiones entre piezas por puertas y vanos (\cref{sec:hm3d}). Ese árbol es lo que lee el orquestador,
+escrito como texto.
+
+\input{inf/fig/grafo-personas}

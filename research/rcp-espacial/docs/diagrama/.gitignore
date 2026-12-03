@@ -1,0 +1,11 @@
+build/
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+
+# figuras y PDF hechos con fotos de la casa: datos personales, igual que fotos/ (se regeneran con gen_*.py)
+gen/*.png
+/diagrama.pdf
+gen/*.jpg

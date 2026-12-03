@@ -1,0 +1,12 @@
+Para llegar desde **baño 1** a la zona **z3** (ubicada en **dormitorio 1**), el camino más corto por las
+conexiones del grafo es:
+
+1. **baño 1** → (vano 0,70 m) → **pieza 1**
+2. **pieza 1** → (vano 0,85 m) → **pieza 2**
+3. **pieza 2** → (vano 0,75 m) → **pieza 4**
+4. **pieza 4** → (vano 0,85 m) → **dormitorio 1** (donde está la zona z3)
+
+No existe un camino más corto, ya que baño 1 solo conecta con pieza 1, y desde allí la única ruta que
+llega a dormitorio 1 pasa obligatoriamente por pieza 2 y pieza 4.
+
+{"piezas": ["baño 1", "pieza 1", "pieza 2", "pieza 4", "dormitorio 1"]}

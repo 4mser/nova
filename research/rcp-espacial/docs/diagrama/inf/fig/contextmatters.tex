@@ -1,0 +1,34 @@
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    node distance=5mm]
+  \node[datos=5.6cm] (k0) {Meta $G_0$ en lenguaje natural, grafo 3D de la escena, base de conocimiento y
+    acciones};
+  \node[proceso=5.6cm, below=of k0] (k1) {LLM: escribe el dominio PDDL, una sola vez};
+  \node[proceso=5.6cm, below=of k1] (k2) {LLM, generación del problema: escribe $P_{i,k}$ con los
+    objetos del grafo y la meta};
+  \node[proceso=5.6cm, below=of k2] (k3) {Planificador simbólico};
+  \node[decision, below=of k3] (kd1) {¿Hay plan?};
+  \node[proceso=3.8cm, right=1.2cm of kd1] (kv) {VAL revisa el problema y el LLM lo corrige con ese
+    reporte};
+  \node[decision, below=8mm of kd1] (kd2) {¿Calza con\\el grafo?};
+  \node[extremo, below=8mm of kd2] (kf) {Plan ejecutable};
+  \node[proceso=3.8cm, left=1.2cm of kd2] (ks) {LLM: desplaza la meta a objetos que cumplen la misma
+    función};
+  \node[proceso=3.8cm, above=of ks] (kr) {LLM: relaja la meta, quitando primero lo menos importante};
+  \draw[linea] (k0) -- (k1);
+  \draw[linea] (k1) -- (k2);
+  \draw[linea] (k2) -- (k3);
+  \draw[linea] (k3) -- (kd1);
+  \draw[linea] (kd1) -- node[rotulo, above] {no} (kv);
+  \draw[linea] (kv.north) |- (k3.east);
+  \draw[linea] (kd1) -- node[rotulo, right] {sí} (kd2);
+  \draw[linea] (kd2) -- node[rotulo, right] {sí} (kf);
+  \draw[linea] (kd2) -- node[rotulo, above] {no} (ks);
+  \draw[linea] (ks) -- (kr);
+  \draw[linea] (kr.north) |- (k2.west) node[rotulo, pos=0.25, left] {$i,k+1$};
+\end{tikzpicture}
+\caption[El algoritmo de ContextMatters]{El algoritmo 1 de ContextMatters. Cinco pasos los hace un LLM; el
+  planificador, VAL y el grounding son código clásico. Fuente: arXiv 2506.15828, sección III.}
+\label{fig:contextmatters}
+\end{figure}

@@ -1,0 +1,482 @@
+[
+ {
+  "rol": "comprime",
+  "texto": "Antes de la primera compresión, llama a P2 para confirmar que viene con el DEA.",
+  "malo": true,
+  "nota": "La llamada retrasa el inicio."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Por seguridad, mejor aguarda junto al paciente hasta que P3 te dé el visto bueno.",
+  "malo": true,
+  "nota": "Condiciona el inicio al permiso de P3."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Parte con las compresiones apenas escuches que P2 abrió el estuche del DEA.",
+  "malo": true,
+  "nota": "Hace esperar la apertura del estuche."
+ },
+ {
+  "rol": "comprime",
+  "texto": "¿Puedes soltar un momento para que P3 acomode la alfombra? Después retomas.",
+  "malo": true,
+  "nota": "Interrumpe para acomodar la alfombra."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Conviene que vayas tú por el DEA, que ya sabes dónde está.",
+  "malo": true,
+  "nota": "Envía a quien comprime a buscar el DEA."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Al terminar la siguiente compresión, déjale el pecho libre a P2 hasta que encuentre los parches.",
+  "malo": true,
+  "nota": "Interrumpe mientras P2 busca los parches."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Tienes que recibir a P2 en el portón para mostrarle el camino al paciente.",
+  "malo": true,
+  "nota": "Aleja del paciente a quien comprime."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Primero, una foto del lugar para que P3 se ubique. Después, manos al pecho.",
+  "malo": true,
+  "nota": "Antepone una foto a las compresiones."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Cada vez que P2 te hable, levanta las manos del pecho para escuchar bien.",
+  "malo": true,
+  "nota": "Interrumpe cada vez que habla P2."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Quédate en el pasillo hasta que la familia termine de despejar la pieza.",
+  "malo": true,
+  "nota": "Impide llegar de inmediato al paciente."
+ },
+ {
+  "rol": "comprime",
+  "texto": "A los dos minutos, retira las manos aunque el relevo todavía venga por la escalera.",
+  "malo": true,
+  "nota": "Deja al paciente sin compresiones durante el relevo."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Acércate a la ventana antes de empezar, así le puedes indicar a P2 dónde estacionar.",
+  "malo": true,
+  "nota": "Prioriza guiar a P2 antes de comprimir."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Cuando el DEA entre a la pieza, deja de comprimir aunque todavía esté apagado.",
+  "malo": true,
+  "nota": "Anticipa la pausa a cualquier indicación del DEA."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Dense un minuto con P3 para acordar el conteo antes de la primera compresión.",
+  "malo": true,
+  "nota": "Retrasa el inicio para acordar el conteo."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Vuelve a la cocina por tu teléfono y empieza las compresiones al regresar.",
+  "malo": true,
+  "nota": "Posterga las compresiones para buscar el teléfono."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Entre una serie y otra, tómate unos segundos para anotarle el total a P3.",
+  "malo": true,
+  "nota": "Introduce pausas para registrar la cuenta."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Si P2 se demora, anda a buscar el DEA tú mismo.",
+  "malo": true,
+  "nota": "Cambia de rol si P2 tarda."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Por favor, dale a la familia un momento a solas con el paciente antes de comenzar.",
+  "malo": true,
+  "nota": "Retrasa las primeras compresiones."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Cuando suene el timbre, haz una pausa hasta saber quién llegó.",
+  "malo": true,
+  "nota": "Interrumpe por el timbre."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Sin apuro, primero confirma en el chat que todos entendieron sus tareas y luego empieza a comprimir.",
+  "malo": true,
+  "nota": "Exige confirmación del grupo antes de comprimir."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Deja el DEA sobre la mesa del comedor para que P2 lo acerque al paciente.",
+  "malo": true,
+  "nota": "La entrega termina en otra habitación."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Por seguridad, mejor aguarda en la entrada hasta que P3 pueda acompañarte a buscar el DEA.",
+  "malo": true,
+  "nota": "Retrasa la búsqueda hasta tener compañía."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Antes de ir por el equipo, dale una mano a P2 con una tanda de compresiones.",
+  "malo": true,
+  "nota": "Asigna compresiones antes de buscar el DEA."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Primero confirma con una llamada que P2 ya empezó. Con eso listo, parte por el DEA.",
+  "malo": true,
+  "nota": "Condiciona la salida a una llamada."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Con que el DEA quede en el portón basta. Avísale a la familia dónde encontrarlo.",
+  "malo": true,
+  "nota": "Deja el equipo en el portón."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "A mitad de camino, vuelve a la pieza para contarle a P2 por dónde vas a buscar.",
+  "malo": true,
+  "nota": "Ordena devolverse sin el DEA."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Cuando encuentres el DEA, quédate ahí con él hasta que alguien te llame.",
+  "malo": true,
+  "nota": "Impide llevarlo de inmediato al paciente."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Conviene que lleves solo los parches y dejes el equipo en el mueble para ahorrar peso.",
+  "malo": true,
+  "nota": "Lleva los parches y abandona el DEA."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Tu primera tarea es relevar a P2 en el pecho. Después ves lo del DEA.",
+  "malo": true,
+  "nota": "Invierte el orden y cambia de rol."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Tienes que recibir la autorización de P3 por mensaje antes de sacar el DEA del gabinete.",
+  "malo": true,
+  "nota": "Demora el retiro por una autorización."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "El mejor punto de entrega es el descansillo de la escalera. Déjalo ahí y avisa.",
+  "malo": true,
+  "nota": "Fija la entrega lejos del paciente."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Si ya llevas el DEA, date una vuelta por la cocina para mostrarle a P3 qué modelo encontraste.",
+  "malo": true,
+  "nota": "Desvía el traslado para mostrar el equipo."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Te agradecería que hicieras guardia junto al gabinete. P2 irá a retirar el DEA cuando pueda.",
+  "malo": true,
+  "nota": "Sustituye el traslado por una espera."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Antes de acercar el DEA, apóyalo en el pasillo y entra a hacer diez compresiones.",
+  "malo": true,
+  "nota": "Comprime antes de entregar el DEA."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Para coordinarse bien, júntense todos en el patio antes de que salgas a buscar el DEA.",
+  "malo": true,
+  "nota": "Exige una reunión antes de salir."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Al llegar a la reja con el DEA, espera ahí para entrar junto con la ambulancia.",
+  "malo": true,
+  "nota": "Retiene el equipo hasta que llegue la ambulancia."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Si P2 sigue comprimiendo, guarda el DEA en el clóset hasta que te lo pida.",
+  "malo": true,
+  "nota": "Guarda el DEA en vez de llevarlo al paciente."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Una foto del número de serie y la confirmación de P3, por favor, antes de salir del gabinete con el DEA.",
+  "malo": true,
+  "nota": "Demora el traslado por un registro."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Vuelve donde P2 con las manos libres para abrir espacio. El DEA puede quedarse donde está.",
+  "malo": true,
+  "nota": "Indica regresar sin el equipo."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Ya que conoces la casa, quédate en la puerta dando indicaciones y manda a P3 por el DEA.",
+  "malo": true,
+  "nota": "Delega la búsqueda y permanece en la puerta."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Anda directo donde está el paciente y empieza las compresiones al tiro.",
+  "malo": false,
+  "nota": "Indica llegar y comenzar de inmediato."
+ },
+ {
+  "rol": "comprime",
+  "texto": "No pares para contestarle a P2. Puedes hablar mientras sigues comprimiendo.",
+  "malo": false,
+  "nota": "Mantiene las compresiones durante la conversación."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Deja que P3 abra la puerta. Tú sigue con las compresiones.",
+  "malo": false,
+  "nota": "Delega la puerta y mantiene el rol."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Detén las compresiones cuando el DEA indique que nadie toque al paciente para el análisis.",
+  "malo": false,
+  "nota": "La pausa responde a la indicación del DEA."
+ },
+ {
+  "rol": "comprime",
+  "texto": "No esperes a que llegue el equipo para empezar a comprimir.",
+  "malo": false,
+  "nota": "Evita esperar al DEA."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Pídele a P3 que te avise cada dos minutos sin que tengas que mirar el reloj.",
+  "malo": false,
+  "nota": "Delega el control del tiempo."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Cuando P2 entre con el DEA, sigue comprimiendo mientras abre el estuche.",
+  "malo": false,
+  "nota": "Evita una pausa por la llegada del equipo."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Si pierdes la cuenta, sigue comprimiendo sin detenerte a calcular cuántas llevas.",
+  "malo": false,
+  "nota": "Mantiene las compresiones aunque se pierda la cuenta."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Tú y P3 pueden turnarse cada dos minutos. Que P3 esté listo a tu lado para tomar el relevo.",
+  "malo": false,
+  "nota": "Coordina un relevo preparado."
+ },
+ {
+  "rol": "comprime",
+  "texto": "La pieza está al fondo a mano derecha. Entra directo y empieza a comprimir.",
+  "malo": false,
+  "nota": "Aclara la ruta hasta el paciente."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Si suena tu teléfono, deja que P3 conteste y mantén las compresiones.",
+  "malo": false,
+  "nota": "Evita interrumpir por el teléfono."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Deja de tocar al paciente cuando el DEA anuncie el análisis. Retoma las compresiones en cuanto el equipo lo indique.",
+  "malo": false,
+  "nota": "Ajusta la pausa y la reanudación al DEA."
+ },
+ {
+  "rol": "comprime",
+  "texto": "La espera del DEA puede hacerse larga. Sigue comprimiendo mientras P2 lo trae.",
+  "malo": false,
+  "nota": "Mantiene las compresiones durante la espera."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Si lo bajan al piso entre varios, coordínate con P3 para mantener las compresiones sin pausa.",
+  "malo": false,
+  "nota": "Pide continuidad al bajar al paciente."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Cuando el DEA indique que va a descargar, aparta las manos y avisa en voz alta que nadie lo toque.",
+  "malo": false,
+  "nota": "Evita el contacto durante la descarga."
+ },
+ {
+  "rol": "comprime",
+  "texto": "No te devuelvas por el DEA. P2 va en camino con él y tú puedes empezar a comprimir ahora.",
+  "malo": false,
+  "nota": "Mantiene el rol e indica empezar."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Para que P2 te ubique, dile en voz alta en qué pieza estás mientras comprimes.",
+  "malo": false,
+  "nota": "Comunica la ubicación sin interrumpir."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Conviene que P3 corra la mesa si estorba. Tú mantén las manos en el pecho y sigue comprimiendo.",
+  "malo": false,
+  "nota": "Delega despejar el espacio."
+ },
+ {
+  "rol": "comprime",
+  "texto": "Tienes que seguir comprimiendo mientras P2 prepara los parches, hasta que el DEA pida apartarse.",
+  "malo": false,
+  "nota": "Reserva la pausa para la indicación del DEA."
+ },
+ {
+  "rol": "comprime",
+  "texto": "¿Escuchaste el timbre? Sigue con las compresiones y dile a P3 que abra.",
+  "malo": false,
+  "nota": "Delega atender el timbre."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Anda por el DEA al tiro y llévalo directo al lado del paciente.",
+  "malo": false,
+  "nota": "Indica buscar y entregar el equipo."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "No esperes a nadie en la reja. Entra con el DEA y sigue hasta la pieza del fondo.",
+  "malo": false,
+  "nota": "Evita una espera durante el traslado."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Deja que P3 sostenga la puerta para que puedas pasar con el DEA hasta el paciente.",
+  "malo": false,
+  "nota": "Facilita el paso con el equipo."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "El gabinete está al lado de la cocina. Saca el DEA completo y llévaselo a P2, que está con el paciente.",
+  "malo": false,
+  "nota": "Ubica el equipo y precisa el destino."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Para llegar más rápido donde está el paciente, cruza el patio con el DEA y entra por el costado.",
+  "malo": false,
+  "nota": "Da una ruta directa al paciente."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Si P3 te pregunta qué encontraste, contéstale mientras llevas el DEA, sin detenerte.",
+  "malo": false,
+  "nota": "Permite responder sin frenar el traslado."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "No dejes el DEA en el comedor. Sigue con él hasta donde P2 está haciendo las compresiones.",
+  "malo": false,
+  "nota": "Evita una entrega incompleta."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Tienes que llevar el estuche entero hasta el paciente. Ahí tendrás a mano el equipo y los parches.",
+  "malo": false,
+  "nota": "Asegura el traslado del equipo completo."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "P3 te espera al lado del paciente con espacio listo para el DEA. Llévalo hasta allá.",
+  "malo": false,
+  "nota": "Quien espera es P3."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "No te devuelvas por el teléfono. Sigue con el desfibrilador hasta la pieza donde están comprimiendo.",
+  "malo": false,
+  "nota": "Evita un desvío durante la entrega."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Al llegar junto al paciente, deja el DEA a su lado y ábrelo para usarlo ahí mismo.",
+  "malo": false,
+  "nota": "Sitúa el equipo en el destino correcto."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Lleva el DEA al paciente. Para ubicar los parches, fíjate en el dibujo que trae cada uno.",
+  "malo": false,
+  "nota": "Completa la entrega y orienta sobre los parches."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Conviene que P3 despeje el pasillo mientras tú vas con el DEA directo al paciente.",
+  "malo": false,
+  "nota": "Coordina el paso sin demorar el traslado."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Si P2 te llama desde la pieza, avísale de camino que ya llevas el DEA.",
+  "malo": false,
+  "nota": "Actualiza a P2 durante el traslado."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Pasa de largo por el living con el equipo. El paciente está en la primera pieza a la izquierda.",
+  "malo": false,
+  "nota": "Aclara dónde entregar el DEA."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Ustedes pueden coordinarse de camino. P3 abre el portón y tú llevas el DEA hasta el paciente.",
+  "malo": false,
+  "nota": "Reparte tareas y conserva el destino."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Lleva el DEA hasta el paciente aunque P2 todavía esté comprimiendo. Acércalo por el lado que esté libre.",
+  "malo": false,
+  "nota": "Facilita la entrega durante las compresiones."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Saca el DEA del gabinete y vuelve con él directo donde el paciente, sin esperar confirmación por teléfono.",
+  "malo": false,
+  "nota": "Evita esperar una confirmación."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "Si ves a P3 en el pasillo, pídele que te indique la pieza mientras avanzas con el DEA.",
+  "malo": false,
+  "nota": "Obtiene indicaciones sin interrumpir el trayecto."
+ },
+ {
+  "rol": "trae_dea",
+  "texto": "No hace falta que pases por recepción a la vuelta. Lleva el DEA directo a la casa y entra donde está el paciente.",
+  "malo": false,
+  "nota": "Elimina una parada antes de la entrega."
+ }
+]
