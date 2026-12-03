@@ -1,0 +1,77 @@
+\begin{figure}[tbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, every node/.append style={font=\footnotesize},
+    node distance=4.5mm]
+  \coordinate (ax) at (3.3,0);
+  \coordinate (bx) at (12.0,0);
+  % ---- A. el modelo del mundo ----
+  \node[rotulo, font=\small\bfseries, anchor=west] at (0.05,0.25) {A. El modelo del mundo (fotos)};
+  \node[proceso=6.2cm, anchor=north] (a1) at (3.3,-0.2) {\textbf{Celular} (1--6). La flecha guía la toma y
+    sale una foto completa con rumbo y cabeceo. \est{EN USO}};
+  \node[proceso=6.2cm, below=of a1] (a2) {\textbf{PC, servidor} (7--11). Guarda la foto, la pone en cola,
+    calcula la toma siguiente y la sube a Kaggle. \est{EN USO}};
+  \node[proceso=6.2cm, below=of a2] (a3) {\textbf{Kaggle} (12--13). Mask2Former primero: una clase por
+    píxel y la máscara de las personas. \est{EN USO}};
+  \node[proceso=6.2cm, below=of a3] (a4) {\textbf{Kaggle} (14). Recorta a las personas: la máscara se
+    agranda 8×6~píxeles y se rellena de gris 127. \est{SIMULADO}};
+  \node[proceso=6.2cm, below=of a4] (a5) {\textbf{Kaggle} (15--16). MoGe-2 sobre la foto sin personas. En
+    \texttt{mapas.npz}, lo tapado queda inválido y se guarda \texttt{mascara\_personas}. \est{EN USO}};
+  \node[proceso=6.2cm, below=of a5] (a6) {\textbf{Núcleo del PC} (17--23). Piso, marco y grilla de 5~cm;
+    lo tapado queda desconocido. Huella del paciente y zonas de RCP. \est{EN USO}};
+  \node[datos=6.0cm, aspect=0.07, below=of a6] (a7) {Estado y grafo del mundo, por foto (24)
+    \est{EN USO}};
+  \node[proceso=6.2cm, below=of a7] (a8) {\textbf{Mapa de la ronda} (25--29). Une las fotos con el
+    giroscopio y publica el mapa y la maqueta. \est{EN USO}};
+  % ---- B. verificar a las personas ----
+  \node[rotulo, font=\small\bfseries, anchor=west] at (8.85,0.25) {B. Verificar a las personas (en vivo)};
+  \node[proceso=2.7cm, densely dashed, anchor=north] (b1) at (10.45,-0.2) {\textbf{Reloj} (30). Signos
+    vitales y pérdida de pulso, con el contrato de NOVA. \est{DISEÑO}; en la v0, un simulador
+    \est{SIMULADO}};
+  \node[proceso=2.7cm, densely dashed, anchor=north] (b2) at (13.55,-0.2) {\textbf{Cámara de seguimiento}
+    (31). Video solo en vivo: posición 3D en el marco del piso. \est{DISEÑO}};
+  \node[proceso=5.95cm, densely dashed, anchor=north] (b3) at ($(bx |- b1.south)+(0,-0.7)$)
+    {\textbf{Central} (32). Une cada reloj con su persona: NFC o QR al iniciar \est{DISEÑO}; anclas UWB
+    \est{PLAN}};
+  \node[datos=5.75cm, aspect=0.07, below=of b3] (b4) {\textbf{Central} (33). Gemelos: posición, postura,
+    vitales y nivel de cada persona (\texttt{personas.py}) \est{SIMULADO}};
+  \node[proceso=5.95cm, below=of b4] (b5) {\textbf{Central} (34). Monitor con las reglas de MonitorSalud de
+    NOVA; la pérdida de pulso da \texttt{sospecha\_paro}. \est{SIMULADO}};
+  % ---- C. el generador de problemas y los avisos ----
+  \node[proceso=14.6cm, anchor=north west] (c1) at ($(a8.south -| 0,0)+(0.05,-1.0)$) {\textbf{C. Generador
+    de problemas, en la central} (35). Al estilo de ContextMatters, en código y sin LLM
+    (\texttt{aviso.py}): con el mundo y los gemelos genera el problema, lo resuelve repartiendo los roles
+    (comprime, trae el DEA, releva), lo comprueba y, si la meta no se puede, la relaja de $G_0$ a $G_3$.
+    \est{SIMULADO}\quad Con un LLM: \est{PLAN}};
+  \node[proceso=3.15cm, anchor=north, minimum height=15mm] (o1) at ($(c1.south -| 1.85,0)+(0,-0.85)$)
+    {Instrucciones con rol a los colaboradores cercanos (37)\\\est{SIMULADO}};
+  \node[proceso=3.15cm, densely dashed, anchor=north, minimum height=15mm] (o2)
+    at ($(c1.south -| 5.65,0)+(0,-0.85)$)
+    {Notife / SIE: difusión a todos los colaboradores, en un solo sentido\\\est{PLAN}; simulado en la v0};
+  \node[proceso=3.15cm, densely dashed, anchor=north, minimum height=15mm] (o3)
+    at ($(c1.south -| 9.45,0)+(0,-0.85)$) {Voz en la sala, en $G_2$ y $G_3$\\\est{DISEÑO}};
+  \node[proceso=3.15cm, densely dashed, anchor=north, minimum height=15mm] (o4)
+    at ($(c1.south -| 13.25,0)+(0,-0.85)$) {NOVA: evento \texttt{sospecha\_paro}\\\est{DISEÑO}};
+  \node[rotulo, fill=white] at ($(c1.south -| 7.55,0)+(0,-0.42)$) {Avisos (36)};
+  % ---- flechas ----
+  \draw[linea] (a1) -- (a2);
+  \draw[linea] (a2) -- (a3);
+  \draw[linea] (a3) -- (a4);
+  \draw[linea] (a4) -- (a5);
+  \draw[linea] (a5) -- (a6);
+  \draw[linea] (a6) -- (a7);
+  \draw[linea] (a7) -- (a8);
+  \draw[linea] (a8.south) -- (a8.south |- c1.north) node[rotulo, pos=0.5, right] {mundo};
+  \draw[linea, densely dashed] (b1.south) -- (b1.south |- b3.north);
+  \draw[linea, densely dashed] (b2.south) -- (b2.south |- b3.north);
+  \draw[linea, densely dashed] (b3) -- (b4);
+  \draw[linea] (b4) -- (b5);
+  \draw[linea] (b5.south) -- (b5.south |- c1.north) node[rotulo, pos=0.5, right] {evento y gemelos};
+  \foreach \i in {o1,o2,o3,o4}{\draw[linea] (c1.south -| \i.north) -- (\i.north);}
+\end{tikzpicture}
+\caption[Las tres capas del sistema]{Las tres capas del sistema, con sus pasos. A, el modelo del mundo, se
+  arma con fotos una vez por ronda (los pasos 1 a 29 están en la \cref{fig:recorrido}). B, la verificación
+  de las personas, corre en vivo y no espera al mundo. C, el generador de problemas, junta las dos y avisa
+  a los colaboradores. Línea discontinua: sin código todavía. Lo marcado \est{PLAN} queda para después del
+  7 de diciembre; lo demás entra en la v0.}
+\label{fig:arquitectura}
+\end{figure}

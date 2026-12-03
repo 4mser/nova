@@ -1,0 +1,4 @@
+build/
+# vistas de la casa HM3D 00861 y planos sacados de ella: la licencia de Matterport no deja redistribuirlas.
+# Se regeneran con figuras.py a partir de trabajo/ (que tampoco se sube)
+fig/t_*

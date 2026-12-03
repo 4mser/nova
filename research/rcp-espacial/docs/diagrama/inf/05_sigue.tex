@@ -1,0 +1,137 @@
+\chapter{Qué sigue y cuánto se demora}\label{cap:sigue}
+
+\section{Cambios en la red neuronal, diseñados con GPT Astra}\label{sec:red}
+
+Esta sección es un diseño y no un resultado: todavía no se ha entrenado nada. El Qwen de la demo usa los pesos
+oficiales sin cambios, en el archivo cuantizado UD-Q4\_K\_XL que publica Unsloth.
+
+\paragraph{La herramienta: QLoRA.} Reentrenar los 27\,000 millones de pesos de Qwen no cabe en dos T4.
+QLoRA~\cite{qlora} deja la base congelada y cuantizada a 4 bits, y en cada proyección de la atención y del MLP
+le suma un adaptador de bajo rango: dos matrices delgadas, $A$ y $B$, cuyo producto corrige la salida de la capa
+(\cref{fig:qlora}). Solo $A$ y $B$ se entrenan. El adaptador se guarda aparte y se puede combinar con otros o
+integrar en la base al final.
+
+\begin{figure}[htbp]
+\centering
+\input{inf/fig/qlora}
+\caption[QLoRA en una capa]{QLoRA en una capa del modelo. La entrada $x$ pasa por los pesos de la base, en 4 bits
+  y congelados, y por el adaptador $B\,A$, de rango $r$ mucho menor que el ancho $d$ de la capa; las dos salidas
+  se suman. Es el cambio que se propone, no uno hecho.}\label{fig:qlora}
+\end{figure}
+
+\paragraph{La propuesta inicial.} Claude propuso dos adaptadores, uno médico y otro de grafos de escena,
+fusionados después con TIES~\cite{ties} o con RAM~\cite{ram}; un piloto en el modelo de 8B antes del 27B, y medir
+el lado médico con MedAgentBench~\cite{medagentbench}. Dejó fuera dos atajos que circulan para «mejorar» un modelo
+sin entrenarlo. El \emph{steering} empuja activaciones internas, y un estudio reciente encontró que esos métodos no
+corrigen errores de triaje aunque el modelo represente bien la respuesta por dentro~\cite{basu}. La abliteración
+borra la dirección interna del rechazo~\cite{arditi}: quita seguridad y no agrega capacidad.
+
+\paragraph{La revisión de GPT Astra.} El 26-11, Codex con GPT-6.2 Astra revisó la propuesta y el banco leyendo el
+código y la memoria de la casa; su texto está entero en \texttt{docs/astra\_orquestador\_2026-11-26.txt}, y la
+\cref{tab:astra} resume lo que cambió. Sus razones fueron cuatro. El banco premiaba el error que interesa evitar:
+aceptaba z3, de 1,80 por 1,10~m, cuando se pedían 2,00 por 1,30~m; y no dejaba quedarse, aunque la guía de la AHA
+pide, en adultos, hacer la RCP donde está la persona si ahí se puede hacer bien. La casa 00861 es casi un árbol,
+con un solo camino entre dos piezas, y responder siempre «sin ruta» acierta el 58,3~\% de los pares pieza y zona;
+por eso propuso ProcTHOR~\cite{procthor}, 10\,000 casas de entrenamiento y 1\,000 de validación y de prueba con
+licencia Apache-2.0, partido por casa antes de generar preguntas. Sin una medición publicada para este caso,
+estimó que una época de QLoRA del 27B en dos T4, con 12,3 millones de tokens, tomaría de 34 a 171~h según se logren
+100 o 20 tokens por segundo, suponiendo la configuración de un 27B anterior de Qwen; caber en las unas 30~h
+semanales de Kaggle exige 114. Y RAM está pensado para agentes entrenados con refuerzo, mientras que aquí se
+entrenaría con ejemplos, así que antes de fusionar dos ramas conviene una sola LoRA mixta; TIES o DARE~\cite{dare}
+solo si la suma simple pierde una habilidad. Para medir pidió comparar base y ajustado sobre los mismos casos, con
+intervalos por \emph{bootstrap} de casas completas y el criterio fijado antes de mirar la prueba: 200
+observaciones independientes dan unos $\pm6{,}9$ puntos cerca del 50~\%.
+
+\begin{table}[htbp]
+\centering
+\caption{La propuesta de entrenamiento, antes y después de la revisión de GPT Astra. Nada de esto está
+  ejecutado.}\label{tab:astra}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.2cm} >{\raggedright\arraybackslash}X
+    >{\raggedright\arraybackslash}X@{}}
+\toprule
+ & \textbf{Propuesta inicial} & \textbf{Después de Astra}\\
+\midrule
+Modelo & piloto en el 8B antes del 27B & solo el 8B por ahora; el 27B, con prompt y herramientas\\
+Adaptadores & dos LoRA: médica y de grafos & una LoRA mixta; dos ramas solo si se estorban\\
+Fusión & TIES o RAM & suma de los cambios por capa; TIES o DARE si se pierde una habilidad\\
+Banco & lectura del árbol de la 00861 & decisiones: quedarse, llevar o abstenerse; rutas en metros; asignar el
+  DEA\\
+Casas & la 00861 & ProcTHOR partido por casa; la 00861 solo como regresión\\
+Zona justa & z3 aceptada & z3 no se premia\\
+Lado médico & MedAgentBench & MedAgentBench sin Docker o, si no, DDXPlus\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Qué se adoptó.} Benja eligió \emph{banco nuevo, después el 8B, después medir}, con el calendario de
+dos semanas que propuso la revisión (\cref{fig:plan}). Los datos de entrenamiento serán trayectorias del propio
+Qwen y hechos del simulador, revisados por código; no se usan salidas de Claude ni de OpenAI. Todo el calendario
+está pendiente, y la fusión de dos ramas queda para después, solo si una LoRA mixta no alcanza.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, x=0.62cm, y=0.5cm]
+  % el día d ocupa el tramo [d-1, d]; cada tarea va en su renglón, con el rótulo a la izquierda
+  \foreach \d in {1,...,14} {\node[font=\scriptsize] at (\d-0.5,0.75) {\d};}
+  \foreach \d in {0,...,14} {\draw[black!15] (\d,0.45) -- (\d,-5.5);}
+  \node[font=\scriptsize, anchor=east] at (-0.3,0.75) {día};
+  \foreach \i/\a/\b/\t in {
+      0/1/2/Congelar el banco y los verificadores,
+      1/3/4/Casas de ProcTHOR{,} partidas por casa,
+      2/5/7/Líneas base: reglas{,} 8B y 27B,
+      3/8/10/Piloto QLoRA del 8B y {tokens/s},
+      4/11/12/8B ajustado contra base{,} y en Q4,
+      5/13/14/Prueba congelada{,} una sola vez} {
+    \node[anchor=east, inner sep=1pt, font=\footnotesize] at (-0.3,-\i) {\t};
+    \draw[fill=black!35] (\a-1,-\i-0.3) rectangle (\b,-\i+0.3);
+  }
+\end{tikzpicture}
+\caption[El calendario propuesto para mejorar el orquestador]{El calendario de dos semanas que propuso la
+  revisión para mejorar el orquestador. Es una propuesta: ninguna barra está ejecutada todavía.}\label{fig:plan}
+\end{figure}
+
+\section{Cuánto se demora, lo medido y lo estimado}
+
+Cuánto se demora el orquestador en mejorar todavía no tiene una cifra, porque no se ha corrido ningún
+entrenamiento. Lo que sí se puede separar es qué tiempos están medidos y cuáles son estimaciones
+(\cref{tab:tiempos}).
+
+\begin{table}[htbp]
+\centering
+\caption{Los tiempos del orquestador: medidos, estimados y pendientes.}\label{tab:tiempos}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{4.4cm}
+    >{\raggedright\arraybackslash}p{3.7cm}@{}}
+\toprule
+\textbf{Qué} & \textbf{Tiempo} & \textbf{Origen}\\
+\midrule
+Bajar el modelo y dejar el servidor listo en Kaggle & \QwListoMin~min & medido\\
+Una pregunta del banco, sin pensar y pensando & \QwSinSeg{} y \QwPenSeg~s medianos & medido\\
+La decisión de la demo, pensando & \DmPenSegRedondo~s & medido\\
+La decisión de la demo, sin pensar & $\approx$\DmSinFrio~s en frío & medido, más la lectura\\
+El protocolo fijo & milisegundos; DEA a los \DmLlegaDea~s & medido en simulación\\
+El banco actual completo, en los dos modos & $\approx$\QwBancoHoras~h de respuestas & estimado con las medias\\
+Una época de QLoRA del 27B & 34 a 171~h & estimado por la revisión\\
+Un paso de QLoRA del 8B y la mejora que logra & --- & pendiente: piloto\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Lo que falta}
+
+Una captura nueva con personas, para decidir con datos reales el orden de las redes y el recorte. Anclar la escala
+de MoGe-2 a algo medido y contar la baranda como peligro. Ajustar el radio que separa las piezas con varias casas y
+no con una. El banco nuevo, las casas de ProcTHOR y el piloto del 8B. Una revisión de los mensajes que entienda su
+sentido y no solo su forma. El reloj, la cámara de seguimiento y Notife reales. Y revisar la licencia de HM3D antes
+de compartir este documento fuera del equipo, porque trae renders de la casa.
+
+\section*{Referencias}
+\addcontentsline{toc}{section}{Referencias}
+{\footnotesize\setstretch{1.1}
+\begin{multicols}{2}
+\begin{thebibliography}{99}
+\setlength\itemsep{1pt}
+\input{inf/bib_items}
+\end{thebibliography}
+\end{multicols}}

@@ -1,0 +1,26 @@
+% Figura de portada: de las fotos a la decisión, sobre la casa HM3D 00861. Paneles generados por figuras.py.
+\begin{tikzpicture}[x=1cm, y=1cm, font=\footnotesize,
+    marco/.style={draw=#1, line width=0.7pt, rounded corners=2pt, inner sep=2.5pt},
+    cabeza/.style={fill=#1, text=white, font=\footnotesize\bfseries, rounded corners=2pt, inner sep=2.2pt,
+      minimum height=4.3mm, anchor=south west},
+    paso/.style={-{Stealth[length=2.6mm]}, line width=1.1pt, black!70}]
+  % 1. fotos y redes
+  \node[inner sep=0, anchor=north west] (f1) at (0,0) {\includegraphics[width=2.2cm]{fig/t_foto.jpg}};
+  \node[inner sep=0, anchor=north west] (f2) at ([yshift=-0.9mm]f1.south west) {\includegraphics[width=2.2cm]{fig/t_seg.jpg}};
+  \node[inner sep=0, anchor=north west] (f3) at ([yshift=-0.9mm]f2.south west) {\includegraphics[width=2.2cm]{fig/t_prof.jpg}};
+  \node[marco=cmundo, fit=(f1)(f3)] (A) {};
+  \node[cabeza=cmundo] at ([yshift=0.6mm]A.north west) {1\quad Fotos y redes};
+  \foreach \n/\t in {f1/foto, f2/Mask2Former, f3/MoGe-2}
+    \node[anchor=south east, fill=white, fill opacity=0.82, text opacity=1, inner sep=1.2pt, font=\scriptsize]
+      at (\n.south east) {\t};
+  % 2. modelo del mundo
+  \node[inner sep=0, anchor=north west] (p1) at ([xshift=7.5mm]f1.north east) {\includegraphics[height=5.0cm]{fig/t_plano.png}};
+  \node[marco=cmundo, fit=(p1)] (B) {};
+  \node[cabeza=cmundo] at ([yshift=0.6mm]B.north west) {2\quad Modelo del mundo: piezas, vanos y zonas de RCP};
+  % 3. decisión
+  \node[inner sep=0, anchor=north west] (p2) at ([xshift=7.5mm]p1.north east) {\includegraphics[height=5.0cm]{fig/t_demo.png}};
+  \node[marco=cvivo, fit=(p2)] (C) {};
+  \node[cabeza=cvivo] at ([yshift=0.6mm]C.north west) {3\quad Decisión: protocolo en $t=0$, orquestador alrededor};
+  \draw[paso] ([xshift=0.6mm]A.east) -- ([xshift=-0.6mm]B.west);
+  \draw[paso] ([xshift=0.6mm]B.east) -- ([xshift=-0.6mm]C.west);
+\end{tikzpicture}

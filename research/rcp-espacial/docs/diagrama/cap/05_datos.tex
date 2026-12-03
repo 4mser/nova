@@ -1,0 +1,311 @@
+% Capítulo «Pruebas con datos públicos»: Hypersim y HM3D con verdad de terreno, el árbol del mundo y las redes
+% contra esa verdad. Cifras de gen_reales.py (gen/cifras_reales.tex, que entra en el preámbulo); figuras de gen/
+% (gen_reales.py, gen_algoritmos.py y las capturas de gen_capturas.py).
+
+\chapter{Pruebas con datos públicos}\label{cap:datos}
+
+La vuelta del 25-11 (\cref{cap:mundo}) y la ronda de la cocina (\cref{cap:depto}) mostraron el sistema en piezas
+reales, pero sin una verdad con que compararlo: no se sabe a qué distancia estaba de verdad cada mueble. Este
+capítulo suma dos lugares más grandes que sí la tienen: un departamento sintético de Hypersim~\cite{hypersim} y una
+casa escaneada de dos plantas de HM3D~\cite{hm3d,hm3dsem}. En los dos se conoce la profundidad y la etiqueta
+correctas de cada píxel. Eso permite separar dos preguntas que en la pieza real quedaban mezcladas. Primero, si el
+algoritmo arma bien el mundo cuando recibe datos perfectos (\emph{modo verdad}). Después, cuánto se equivocan las
+redes cuando miran las mismas fotos (\emph{modo con redes}). La \cref{fig:publico-flujo} muestra qué hace cada
+script con cada fuente.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, node distance=6mm and 5mm]
+  % Hypersim
+  \node[datos=2.5cm] (hs) {Hypersim\\ai\_050\_003};
+  \node[proceso=3.6cm, right=of hs] (hsp) {\texttt{publico.hypersim}\\profundidad, NYU40\\y poses verdaderas};
+  \node[proceso=2.9cm, right=of hsp] (hsn) {núcleo, unir,\\objetos, piezas};
+  \node[datos=2.9cm, right=of hsn] (hso) {planta, grafo\\y visor};
+  % HM3D, verdad
+  \node[datos=2.5cm, below=12mm of hs] (hm) {HM3D-Sem\\casa 00861};
+  \node[proceso=3.6cm, right=of hm] (hmv) {\texttt{publico.hm3d verdad}\\plantas, piezas e\\instancias anotadas};
+  \node[proceso=2.9cm, right=of hmv] (arb) {árbol del mundo\\(\texttt{depto/arbol.py})};
+  \node[datos=2.9cm, right=of arb] (arbo) {\texttt{grafo\_mundo.html}\\y memoria};
+  % HM3D, redes
+  \node[proceso=3.6cm, below=of hmv] (hmf) {\texttt{publico.hm3d\_fotos}\\renders: foto,\\profundidad, instancia};
+  \node[proceso=3.3cm, right=of hmf] (kag) {\texttt{publico.kaggle\_hm3d}\\MoGe-2 y Mask2Former\\en Kaggle (T4)};
+  \node[datos=2.9cm, right=of kag] (cmp) {\texttt{comparar\_redes}\\\texttt{comparacion.html}};
+  \draw[linea] (hs) -- (hsp);
+  \draw[linea] (hsp) -- (hsn);
+  \draw[linea] (hsn) -- (hso);
+  \draw[linea] (hm) -- (hmv);
+  \draw[linea] (hmv) -- (arb);
+  \draw[linea] (arb) -- (arbo);
+  \draw[linea] (hm.south) |- (hmf.west);
+  \draw[linea] (hmf) -- (kag);
+  \draw[linea] (kag) -- (cmp);
+  \node[rotulo, above=1mm of hsp] {modo verdad, sin redes};
+  \node[rotulo, above=1mm of hmv] {modo verdad, sin redes};
+  \node[rotulo, below=1mm of kag] {modo con redes};
+\end{tikzpicture}
+\caption[Qué se hizo con cada fuente pública]{Qué se hizo con cada fuente pública. En Hypersim, el modo departamento
+  completo con la verdad en vez de las redes. En HM3D, el árbol del mundo desde la anotación y, aparte, las redes
+  sobre renders de la misma casa, comparadas con la verdad de cada render.}\label{fig:publico-flujo}
+\end{figure}
+
+\section{Un departamento completo: Hypersim}\label{sec:hypersim}
+
+Hypersim trae escenas sintéticas fotorrealistas con la verdad de cada píxel: la distancia al centro óptico en
+metros, la etiqueta NYU40 y el id de instancia, además de la pose de la cámara. Sus cuadros de una trayectoria
+quedan a cerca de un metro entre sí, así que son vistas sueltas, no video. Se usó la escena ai\_050\_003 en modo
+verdad: la profundidad, las etiquetas y las poses de la cámara salen de Hypersim y no de las redes, así que
+cualquier error es del algoritmo. La \cref{fig:hs-cuadros} muestra cuatro de esas vistas con lo que entra al
+núcleo en lugar de MoGe-2 y Mask2Former. De las \HsFotos{} fotos, \HsConGrilla{} aportaron a la grilla del piso y
+\HsSinPiso{} no veían piso. Las \HsObs{} observaciones de objetos se fundieron en \HsObjetos{} objetos, de los
+que \HsConfirmados{} se vieron en dos fotos o más (\cref{sec:depto-objetos}). Quedaron \HsLibre~m² de piso libre y
+\HsZonas{} zonas de RCP (\cref{fig:hypersim}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_hs_cuadros.png}
+\caption[Cuatro vistas de Hypersim con su verdad]{Cuatro vistas de la escena ai\_050\_003 (cámaras 00 a 03, cuadro
+  50). Por fila: la foto, la distancia verdadera en metros y la etiqueta NYU40 de cada píxel. En modo verdad,
+  estas dos últimas reemplazan a MoGe-2 y a Mask2Former.}\label{fig:hs-cuadros}
+\end{figure}
+
+El hallazgo fue la división en piezas. El algoritmo cierra los pasos más angostos que $2\times\HsCierre$~m para
+separar piezas, y el departamento salió como una sola pieza de \HsAreaUna~m² porque sus pasos son más anchos.
+Con un radio de 0,55~m salen \HsAreasTresN{} piezas, de \HsAreasTres~m² (\cref{fig:depto-piezas}). No se ajustó el
+valor para que diera bien en esta escena, porque eso sería ajustar a la prueba: quedó como pregunta abierta
+(\cref{cap:sigue}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\linewidth]{gen/fig_hs_planta.png}
+\caption[El departamento de Hypersim en modo verdad]{El departamento ai\_050\_003 de Hypersim armado por el
+  núcleo en modo verdad: muro en negro, ocupado en gris, libre en rosado y las \HsZonas{} zonas de RCP en
+  celeste. Todo salió como una sola pieza, el living.}\label{fig:hypersim}
+\end{figure}
+
+El mismo departamento se puede recorrer en el visor 3D (\cref{fig:hs-visor}). Esa vista es un avance: junta 472 de
+las fotos con las poses verdaderas, coloreadas por categoría, y todavía no muestra las piezas ni los objetos con
+su id.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\linewidth]{gen/cap_visor_hypersim.png}
+\caption[El departamento de Hypersim en el visor 3D]{El departamento de Hypersim en el visor 3D, coloreado por
+  categoría: verde el piso, amarillo otros objetos, azul el firme elevado, naranjo lo blando y rojo el peligro. Los
+  puntos claros unidos por líneas son los pasos de las cámaras de Hypersim.}\label{fig:hs-visor}
+\end{figure}
+
+\section{Una casa de dos plantas: HM3D}\label{sec:hm3d}
+
+HM3D-Semantics trae casas reales escaneadas, con cada objeto anotado a mano. La licencia es académica: los
+archivos de la casa no se suben ni se commitean, y los renders se subieron a Kaggle solo en un dataset privado.
+Con la casa 00861, también en modo verdad, el núcleo armó el árbol del mundo completo de la \cref{fig:arbol}:
+\HmPlantas{} plantas, \HmPiezas{} piezas, \HmAreas{} áreas, \HmObjetos{} objetos y \HmZonas{} zonas de RCP, con
+\HmConexiones{} conexiones entre piezas por puertas o vanos. La forma de árbol es la de INHerit-SG~\cite{inherit}:
+cada nodo cuelga de uno solo más grande (el objeto de su área, el área de su pieza, la pieza de su planta), y las
+zonas de RCP cuelgan de su pieza y quedan \emph{junto a} un área. Las áreas agrupan objetos que están juntos y
+sirven para hablar del lugar como lo haría una persona: la zona de dormir, el comedor.
+
+\subsection{Las plantas y las piezas}
+
+\texttt{publico.hm3d} muestrea la malla de la casa en puntos y separa las plantas por la altura del piso: dos
+regiones cuyos pisos difieren en más de 1,2~m van a plantas distintas. En la 00861 los puntos de piso se juntan en
+dos alturas, 0,01 y 2,80~m (\cref{fig:hm3d-plantas}). Las piezas son las regiones anotadas de HM3D, con un nombre
+por tipo: si tiene inodoro o ducha, baño; si tiene refrigerador o cocina, cocina; si tiene cama, dormitorio. Lo
+libre de cada pieza es el piso sin nada entre 0,08 y 1,9~m de altura, que es lo que no deja acostar a nadie.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_hm3d_planta_verdad.png}
+\caption[Las dos plantas de la casa HM3D 00861]{Las plantas de la casa 00861 desde la anotación. Izquierda: la
+  altura de los puntos de piso, con dos picos, en 0,01 y 2,80~m. Al centro y a la derecha, las piezas de la verdad
+  de cada planta, en colores, con su área; las líneas son puertas.}\label{fig:hm3d-plantas}
+\end{figure}
+
+\subsection{El árbol y su memoria en texto}
+
+El árbol se arma con las reglas de \texttt{depto/arbol.py}, las mismas del modo departamento:
+
+\begin{enumerate}[nosep]
+  \item \textbf{Áreas.} Los objetos de una pieza se agrupan por enlace simple: dos objetos van a la misma área si
+    sus huellas quedan a 1~m o menos, directamente o a través de otros. La estructura (muros, piso, techo, puertas,
+    ventanas, cortinas) no es miembro de un área.
+  \item \textbf{Nombre del área.} Una regla sobre las clases de sus miembros, en orden: escalera; zona de dormir
+    (cama, colchón, cuna); zona de lavado (inodoro, ducha, tina, lavadora); comedor, si hay una mesa con al menos dos
+    sillas; zona de cocina; zona de estar (sofá, sillón, televisor); zona de trabajo (escritorio, computador); y
+    guardado (closet, mueble, repisa). Si no calza ninguna, «zona general». En INHerit-SG este nombre lo pone un
+    modelo de lenguaje; aquí, una regla.
+  \item \textbf{Zonas de RCP.} Se buscan en lo libre de cada pieza, de 2,0 por 1,3~m, o de 1,8 por 1,1~m si no cabe
+    otra (\emph{espacio justo}). Cuelgan de su pieza y quedan \emph{junto a} el área más cercana, si su huella está a
+    1,5~m o menos.
+  \item \textbf{Conexiones.} Las piezas que comparten una puerta o un vano quedan \emph{conecta con}, con el ancho
+    del paso.
+  \item \textbf{Memoria.} El árbol se escribe como texto con plantillas, sin ningún modelo de lenguaje.
+\end{enumerate}
+
+El árbol se guarda entonces de dos formas. Como datos, para que el código calcule rutas y distancias. Y como texto,
+la \emph{memoria}: un párrafo por pieza, con sus conexiones, sus áreas con sus objetos y sus zonas de RCP. Ese
+texto es lo que lee el orquestador (\cref{cap:orquestador}). Para una tarea puntual no hace falta el árbol entero:
+como en EmbodiedRAG, se puede entregar solo el subgrafo de la tarea, por ejemplo las zonas de RCP de la pieza del
+paciente y, si no hay, las de las piezas vecinas con el camino. La \cref{fig:hm3d} es el plano de las dos plantas.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, node distance=4mm and 6mm]
+  \node[proceso=1.6cm] (casa) {casa\\(1)};
+  \node[proceso=1.6cm, right=of casa] (pl) {plantas\\(\HmPlantas)};
+  \node[proceso=1.6cm, right=of pl] (pz) {piezas\\(\HmPiezas)};
+  \node[proceso=1.6cm, right=of pz] (ar) {áreas\\(\HmAreas)};
+  \node[proceso=1.6cm, right=of ar] (ob) {objetos\\(\HmObjetos)};
+  \node[proceso=1.9cm, below=8mm of pz] (zo) {zonas de RCP\\(\HmZonas)};
+  \draw[linea] (pl) -- node[rotulo, above] {en} (casa);
+  \draw[linea] (pz) -- node[rotulo, above] {en} (pl);
+  \draw[linea] (ar) -- node[rotulo, above] {en} (pz);
+  \draw[linea] (ob) -- node[rotulo, above] {en} (ar);
+  \draw[linea] (zo) -- node[rotulo, right] {en} (pz);
+  \draw[linea] (zo.east) -| node[rotulo, below, pos=0.3] {junto a (\HmJunto)} (ar.south);
+  \draw[linea, <->] (pz.north) ++(-0.3,0) -- ++(0,0.45) -- ++(0.6,0) node[rotulo, above, pos=0.5]
+    {conecta con (\HmConexiones)} -- ++(0,-0.45);
+\end{tikzpicture}
+
+\medskip
+\begin{minipage}{0.95\linewidth}
+\begin{Verbatim}[fontsize=\fontsize{7.5}{9}\selectfont, frame=lines, framesep=2mm]
+Pieza dormitorio 1 (8,20 m²), conecta con baño 2 (vano, 0,70 m), pieza 4 (vano, 0,85 m).
+  zona de dormir en (-0,24; -7,11): chair o149, pillow o150, exercise bike o151, bed o161.
+  zona RCP z3: 1,80 × 1,10 m en (-1,41; -6,93) (espacio justo), junto a zona de dormir a 0,00 m.
+\end{Verbatim}
+\end{minipage}
+\caption[El árbol del mundo de la casa HM3D 00861]{Arriba, los niveles del árbol del mundo de la casa 00861, con
+  cuántos nodos hay en cada uno y sus relaciones. Abajo, tres renglones de la memoria: el mismo árbol escrito
+  como texto, que es lo que lee el orquestador (\BcMemoria{} caracteres para la casa entera).}\label{fig:arbol}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_hm3d_plano.png}
+\caption[El plano de la casa HM3D 00861]{El plano de las dos plantas de la casa 00861: piezas en colores, áreas
+  en rectángulos punteados, objetos como puntos, zonas de RCP en celeste y vanos como cuadros verdes. La
+  escalera, en rojo, es el peligro de caída.}\label{fig:hm3d}
+\end{figure}
+
+\subsection{La página del árbol}
+
+El árbol se mira en una página propia, \texttt{grafo\_mundo.html}, que arma \path{depto/ver_arbol.py}
+(\cref{fig:arbol-pagina,fig:arbol-detalle}). Arriba dice el tamaño de la casa y la leyenda de colores por tipo de
+nodo. A la izquierda está el árbol, que se abre de izquierda a derecha: la casa, sus plantas, sus piezas con su
+área en m², y de cada pieza sus áreas y zonas de RCP; las líneas punteadas son las conexiones entre piezas. A la
+derecha hay un buscador de nodos (por clase, nombre o id), los botones para abrir todo o cerrar los objetos y el de
+la memoria en texto. Al tocar un nodo, el panel muestra sus datos y, si es un objeto, las fotos donde más se ve con
+la máscara de la verdad pintada encima.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/cap_arbol_inicio.png}
+
+\medskip
+\includegraphics[width=\linewidth]{gen/cap_arbol_objeto.png}
+\caption[La página del árbol del mundo de la casa 00861]{La página del árbol del mundo de la casa 00861. Arriba,
+  al abrir: la planta 0 con sus piezas, y de cada una sus áreas y zonas de RCP. Abajo, después de buscar
+  «o161»: el árbol abierto hasta los objetos del dormitorio 1 y del living 1, y a la derecha la ficha de la cama,
+  con su pieza, su área, su centro y sus medidas.}\label{fig:arbol-pagina}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.42\linewidth]{gen/cap_arbol_detalle.png}\hfill
+\includegraphics[width=0.42\linewidth]{gen/cap_arbol_texto.png}
+\caption[El panel de un objeto y la memoria en texto]{El panel de la derecha de la página del árbol. Izquierda: la
+  ficha de la cama o161, con las fotos donde más se ve y su máscara de la verdad en verde. Derecha: la memoria en
+  texto, el comienzo del mismo texto que recibe el orquestador.}\label{fig:arbol-detalle}
+\end{figure}
+
+El mismo árbol se puede ver encima de la nube de puntos de la casa en el visor 3D, con las etiquetas de cada nodo
+(\cref{fig:hm3d-visor}). Es la manera más rápida de comprobar que un objeto quedó en la pieza correcta.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{gen/cap_visor_hm3d_grafo.png}
+\caption[La planta 0 de la casa 00861 en el visor 3D]{La planta 0 de la casa 00861 en el visor 3D, vista desde
+  arriba, con el grafo y las etiquetas prendidos: piezas, áreas, objetos y zonas de RCP (en celeste) sobre la nube
+  de la malla.}\label{fig:hm3d-visor}
+\end{figure}
+
+\section{Las redes contra la verdad}\label{sec:redes-verdad}
+
+Para medir las redes se renderizaron \RdFotos{} vistas de la misma casa, en las dos plantas. \texttt{publico.hm3d\_fotos}
+busca en lo libre de cada pieza hasta tres puntos de captura, el más lejano de los obstáculos y otros a 1,6~m o más,
+y desde cada uno saca cuatro fotos, a 0, 90, 180 y 270°, a 1,45~m de altura y 25° hacia abajo, de 960 por 720
+píxeles y 70° de campo. Con cada foto guarda la profundidad y el id del objeto anotado en cada píxel
+(\cref{fig:hm3d-renders}). Las fotos se pasaron por Mask2Former y MoGe-2 en Kaggle, con el mismo orden del
+\cref{cap:redes}, y en el PC se compararon con esa verdad, usando la misma regla de categorías a los dos lados para
+medir la red y no la diferencia entre nombres. La \cref{fig:redes-filas} muestra tres vistas y la
+\cref{fig:categorias}, el acierto por categoría sobre \RdObjetos{} objetos.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_hm3d_renders.png}
+\caption[Los renders de la casa 00861 con su verdad]{Cuatro renders de la casa 00861, de cuatro piezas distintas.
+  Por fila: la foto, la profundidad verdadera y el id de instancia de cada píxel, en colores. Las redes solo ven la
+  foto; las otras dos columnas son contra lo que se las mide.}\label{fig:hm3d-renders}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{gen/fig_redes_filas.png}
+\caption[Las redes contra la verdad en tres vistas]{Las redes contra la verdad en tres vistas de la casa
+  00861. Por fila: el render, las categorías de la anotación, las de Mask2Former y el error relativo de
+  profundidad de MoGe-2 por píxel. En (b) Mask2Former ve la baranda de la escalera, pero como baranda y no como
+  peligro. En (c) la vista mira por una ventana y MoGe-2 pone el exterior a una distancia
+  equivocada.}\label{fig:redes-filas}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\linewidth]{gen/fig_categorias.pdf}
+\caption[El acierto de Mask2Former por categoría]{Qué parte de los objetos de cada categoría sale con la
+  categoría correcta en Mask2Former, contra la anotación de HM3D. El piso y la estructura salen bien; los
+  peligros, que son la escalera y sus barandas, son lo peor.}\label{fig:categorias}
+\end{figure}
+
+\paragraph{El piso, bien.} Mask2Former marca el piso con un IoU de \RdPisoIoU~\%. Es la categoría que decide
+dónde cabe una zona de RCP, así que es la más importante, y acierta el \RdAciertoPiso~\% de los objetos de piso.
+La estructura sale en el \RdAciertoEstructura~\%, lo blando en el \RdAciertoBlando~\%, el firme elevado en el
+\RdAciertoFirme~\% y lo demás en el \RdAciertoOtro~\%.
+
+\paragraph{La escala, mal.} MoGe-2 se equivoca un \RdProfRel~\% mediano en la distancia. Casi todo ese error es
+de escala: la escala mediana sale bien (\RdEscala, donde 1 es perfecto), pero en el 10~\% de las vistas se
+equivoca en más de un \RdEscalaPnoventa~\%, y si se corrige la escala foto por foto el error baja a
+\RdProfRelEsc~\%. Las peores vistas son las que no ven el piso, como la (c). Para que una zona de 2,0 por
+1,3~m no salga 25~\% más grande o más chica, la escala tiene que anclarse a algo medido: la altura de la cámara
+sobre el piso, la profundidad de la cámara de NOVA Station o varias vistas a la vez.
+
+\paragraph{La escalera, el punto débil.} De los \RdPeligroTotal{} peligros que se ven en las vistas, todos
+escaleras o sus barandas, Mask2Former reconoce \RdPeligroEscalera{} como escalera. Otros \RdPeligroBaranda{} los
+ve como baranda, que la regla de categorías deja como estructura, y los \RdPeligroOtraCosa{} restantes los
+confunde con un cuadro, un muro u otro objeto. Contar la baranda como peligro subiría el acierto de
+\RdAciertoPeligro~\% a \RdPeligroConRegla~\%; lo demás es un error de la red, que necesita otra fuente, como la
+profundidad o la anotación del lugar.
+
+\paragraph{Muebles mezclados.} El firme elevado y lo que queda como otro se confunden entre sí: \RdOtroFirme{}
+objetos de otro salen como firme elevado y \RdFirmeEstructura{} de firme elevado, como estructura. Para la RCP
+pesa poco, porque ninguno de los dos es piso libre.
+
+\subsection{La página de la comparación}
+
+Todo lo anterior sale de \texttt{comparacion.html}, la página que escribe \path{publico.comparar_redes}
+(\cref{fig:redes-pagina}). Arriba tiene dos tablas: la medida general, con el error de MoGe-2 de cuatro maneras y el
+IoU del piso, y el acierto de Mask2Former por categoría verdadera. Debajo, una fila por render con tres imágenes: la
+foto, las categorías de la verdad y las de Mask2Former, con el IoU del piso y el error de profundidad de esa foto
+en el título. Las filas son una muestra pareja de las vistas, una de cada tantas en el orden de captura, sin
+elegir las que salen bien.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\linewidth]{gen/cap_redes_inicio.png}
+
+\medskip
+\includegraphics[width=\linewidth]{gen/cap_redes_fila.png}
+\caption[La página de la comparación de las redes]{La página de la comparación. Arriba, sus dos tablas. Abajo, una
+  fila: la foto, las categorías de la anotación y las de Mask2Former (verde el piso, amarillo otro, gris la
+  estructura), con el IoU del piso y el error de profundidad de MoGe-2 de esa vista.}\label{fig:redes-pagina}
+\end{figure}

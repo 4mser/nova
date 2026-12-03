@@ -1,0 +1,24 @@
+% generado por gen_nubes.py: no editar a mano
+\begin{tikzpicture}[flujo, font=\footnotesize,
+  obj/.style={draw, rectangle, align=center, inner sep=2pt, minimum height=7mm, text width=2.05cm},
+  gem/.style={draw, rounded corners=3pt, dashed, align=center, inner sep=2pt, text width=3.1cm,
+    fill=black!4},
+  rel/.style={font=\scriptsize, fill=white, inner sep=0.8pt}]
+\node[draw, rectangle, minimum width=12.80cm, minimum height=7mm, fill=black!8] (piso) at (0.84,0) {piso \quad {\scriptsize z = 0 m, el marco de todo}};
+\node[obj] (o7) at (-4.36,1.90) {refrigerador\\[-1pt]{\scriptsize o7 · 1,07 m}};
+\node[obj] (o4) at (-1.76,1.90) {mesa\\[-1pt]{\scriptsize o4 · 0,71 m}};
+\node[obj] (o3) at (0.84,1.90) {mueble\\[-1pt]{\scriptsize o3 · 0,47 m}};
+\node[obj] (o9) at (3.44,1.90) {silla\\[-1pt]{\scriptsize o9 · 0,52 m}};
+\node[obj] (o5) at (6.04,1.90) {silla\\[-1pt]{\scriptsize o5 · 1,14 m}};
+\node[obj] (o8) at (-1.76,3.80) {libro\\[-1pt]{\scriptsize o8 · 0,78 m}};
+\node[obj] (o10) at (0.84,3.80) {botella\\[-1pt]{\scriptsize o10 · 1,04 m}};
+\node[draw, rounded rectangle, align=center, inner sep=2.5pt] (camara) at (9.04,3.80) {cámara\\[-1pt]{\scriptsize (0,0; 0,0; 1,75) m}};
+\draw[->] (o9) -- node[rel] {sobre} (piso);
+\draw[->] (o3) -- node[rel] {sobre} (piso);
+\draw[->] (o7) -- node[rel] {sobre} (piso);
+\draw[->] (o10) -- node[rel] {sobre} (o3);
+\draw[->] (o8) -- node[rel] {sobre} (o4);
+\draw[dashed] (o4) to[bend left=40] node[rel] {0,53 m} (o8);
+\draw[dashed] (o9) to[bend left=28] node[rel] {0,32 m} (o5);
+\draw[dashed] (o3) to[bend left=40] node[rel] {0,32 m} (o10);
+\end{tikzpicture}

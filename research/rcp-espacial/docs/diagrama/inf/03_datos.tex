@@ -1,0 +1,128 @@
+\FloatBarrier
+\chapter{Pruebas con datos reales}\label{cap:datos}
+
+El sistema se probó en tres lugares, de menos a más grande: una pieza real con el celular, un departamento
+sintético de Hypersim~\cite{hypersim} y una casa escaneada de dos plantas de HM3D~\cite{hm3d,hm3dsem}. En los
+dos últimos hay una verdad de terreno: la profundidad y la etiqueta correctas de cada píxel. Eso permite
+separar dos preguntas. Primero, si el algoritmo arma bien el mundo cuando recibe datos perfectos. Después, cuánto
+se equivocan las redes cuando miran las mismas fotos.
+
+\section{Una pieza real, con el celular}\label{sec:vuelta}
+
+El 25-11 se dio una vuelta por una pieza con \MundoFotos{} fotos guiadas. \MundoEnMapa{} entraron al mapa de la
+ronda y \MundoFuera{} quedaron fuera porque casi no veían el piso: dos miraban un muro o una pizarra y una tomó
+otro plano como piso. El mapa unido dejó \MundoLibreRonda~m² de piso libre. Solo la foto~7 encontró una zona de
+RCP, de 1,8 por 1,1~m, con espacio justo, entre la mesa y el refrigerador. MoGe-2 puso el techo a
+\TresTechoMed~m y la mesa a 0,75~m, valores razonables que falta medir con huincha. La lección fue que con pocas
+fotos y una pieza chica el piso a la vista manda: las fotos que no lo ven no sirven para el mapa.
+
+\section{Un departamento completo: Hypersim}\label{sec:hypersim}
+
+Hypersim trae escenas sintéticas fotorrealistas con la verdad de cada píxel. Se usó la escena ai\_050\_003 en
+\emph{modo verdad}: la profundidad, las etiquetas y las poses de la cámara salen de Hypersim y no de las redes,
+así que cualquier error es del algoritmo. De las \HsFotos{} fotos, \HsConGrilla{} aportaron a la grilla del
+piso y \HsSinPiso{} no veían piso. Las \HsObs{} observaciones de objetos se fundieron en \HsObjetos{} objetos,
+de los que \HsConfirmados{} se vieron en dos fotos o más. Quedaron \HsLibre~m² de piso libre y \HsZonas{} zonas
+de RCP (\cref{fig:hypersim}).
+
+El hallazgo fue la división en piezas. El algoritmo cierra los pasos más angostos que $2\times\HsCierre$~m para
+separar piezas, y el departamento salió como una sola pieza de \HsAreaUna~m² porque sus pasos son más anchos.
+Con un radio de 0,55~m salen \HsAreasTresN{} piezas, de \HsAreasTres~m². No se ajustó el valor para que diera
+bien en esta escena, porque eso sería ajustar a la prueba: quedó como pregunta abierta para la revisión de
+Codex (\cref{cap:sigue}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.5\linewidth]{gen/fig_hs_planta.png}
+\caption[El departamento de Hypersim en modo verdad]{El departamento ai\_050\_003 de Hypersim armado por el
+  núcleo en modo verdad: muro en negro, ocupado en gris, libre en rosado y las \HsZonas{} zonas de RCP en
+  celeste. Todo salió como una sola pieza, el living.}\label{fig:hypersim}
+\end{figure}
+
+\section{Una casa de dos plantas: HM3D}\label{sec:hm3d}
+
+HM3D-Semantics trae casas reales escaneadas, con cada objeto anotado a mano. Con la casa 00861, también en modo
+verdad, el núcleo armó el árbol del mundo completo de la \cref{fig:arbol}: \HmPlantas{} plantas, \HmPiezas{}
+piezas, \HmAreas{} áreas, \HmObjetos{} objetos y \HmZonas{} zonas de RCP, con \HmConexiones{} conexiones entre
+piezas por puertas o vanos. La \cref{fig:hm3d} es el plano de las dos plantas. Las áreas agrupan objetos que
+están juntos y sirven para hablar del lugar como lo haría una persona: la zona de dormir, el comedor.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[flujo, font=\footnotesize, node distance=4mm and 6mm]
+  \node[proceso=1.6cm] (casa) {casa\\(1)};
+  \node[proceso=1.6cm, right=of casa] (pl) {plantas\\(\HmPlantas)};
+  \node[proceso=1.6cm, right=of pl] (pz) {piezas\\(\HmPiezas)};
+  \node[proceso=1.6cm, right=of pz] (ar) {áreas\\(\HmAreas)};
+  \node[proceso=1.6cm, right=of ar] (ob) {objetos\\(\HmObjetos)};
+  \node[proceso=1.9cm, below=8mm of pz] (zo) {zonas de RCP\\(\HmZonas)};
+  \draw[linea] (pl) -- node[rotulo, above] {en} (casa);
+  \draw[linea] (pz) -- node[rotulo, above] {en} (pl);
+  \draw[linea] (ar) -- node[rotulo, above] {en} (pz);
+  \draw[linea] (ob) -- node[rotulo, above] {en} (ar);
+  \draw[linea] (zo) -- node[rotulo, right] {en} (pz);
+  \draw[linea] (zo.east) -| node[rotulo, below, pos=0.3] {junto a (\HmJunto)} (ar.south);
+  \draw[linea, <->] (pz.north) ++(-0.3,0) -- ++(0,0.45) -- ++(0.6,0) node[rotulo, above, pos=0.5]
+    {conecta con (\HmConexiones)} -- ++(0,-0.45);
+\end{tikzpicture}
+
+\medskip
+\begin{minipage}{0.95\linewidth}
+\begin{Verbatim}[fontsize=\fontsize{7.5}{9}\selectfont, frame=lines, framesep=2mm]
+Pieza dormitorio 1 (8,20 m²), conecta con baño 2 (vano, 0,70 m), pieza 4 (vano, 0,85 m).
+  zona de dormir en (-0,24; -7,11): chair o149, pillow o150, exercise bike o151, bed o161.
+  zona RCP z3: 1,80 × 1,10 m en (-1,41; -6,93) (espacio justo), junto a zona de dormir a 0,00 m.
+\end{Verbatim}
+\end{minipage}
+\caption[El árbol del mundo de la casa HM3D 00861]{Arriba, los niveles del árbol del mundo de la casa 00861, con
+  cuántos nodos hay en cada uno y sus relaciones. Abajo, tres renglones de la memoria: el mismo árbol escrito
+  como texto, que es lo que lee el orquestador (\BcMemoria{} caracteres para la casa entera).}\label{fig:arbol}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.86\linewidth]{gen/fig_hm3d_plano.png}
+\caption[El plano de la casa HM3D 00861]{El plano de las dos plantas de la casa 00861: piezas en colores, áreas
+  en rectángulos punteados, objetos como puntos, zonas de RCP en celeste y vanos como cuadros verdes. La
+  escalera, en rojo, es el peligro de caída.}\label{fig:hm3d}
+\end{figure}
+
+\section{Las redes contra la verdad}\label{sec:redes-verdad}
+
+Para medir las redes se renderizaron \RdFotos{} vistas de la misma casa, en las dos plantas, y se pasaron por
+Mask2Former y MoGe-2 en Kaggle. En el PC se compararon con la profundidad verdadera y con la anotación de cada
+objeto, usando la misma regla de categorías a los dos lados para medir la red y no la diferencia entre
+nombres. La \cref{fig:redes-filas} muestra tres vistas. Sobre \RdObjetos{} objetos, Mask2Former acierta la categoría en el
+\RdAciertoEstructura~\% de la estructura, el \RdAciertoPiso~\% del piso, el \RdAciertoBlando~\% de lo blando, el
+\RdAciertoFirme~\% de lo firme elevado, el \RdAciertoOtro~\% de lo demás y el \RdAciertoPeligro~\% de los peligros.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\linewidth]{gen/fig_redes_filas.png}
+\caption[Las redes contra la verdad en tres vistas]{Las redes contra la verdad en tres vistas de la casa
+  00861. Por fila: el render, las categorías de la anotación, las de Mask2Former y el error relativo de
+  profundidad de MoGe-2 por píxel. En (b) Mask2Former ve la baranda de la escalera, pero como baranda y no como
+  peligro. En (c) la vista mira por una ventana y MoGe-2 pone el exterior a una distancia
+  equivocada.}\label{fig:redes-filas}
+\end{figure}
+
+\paragraph{El piso, bien.} Mask2Former marca el piso con un IoU de \RdPisoIoU~\%. Es la categoría que decide
+dónde cabe una zona de RCP, así que es la más importante, y acierta el \RdAciertoPiso~\% de los objetos de piso.
+
+\paragraph{La escala, mal.} MoGe-2 se equivoca un \RdProfRel~\% mediano en la distancia. Casi todo ese error es
+de escala: la escala mediana sale bien (\RdEscala, donde 1 es perfecto), pero en el 10~\% de las vistas se
+equivoca en más de un \RdEscalaPnoventa~\%, y si se corrige la escala foto por foto el error baja a
+\RdProfRelEsc~\%. Las peores vistas son las que no ven el piso, como la (c). Para que una zona de 2,0 por
+1,3~m no salga 25~\% más grande o más chica, la escala tiene que anclarse a algo medido: la altura de la cámara
+sobre el piso, la profundidad de la cámara de NOVA Station o varias vistas a la vez.
+
+\paragraph{La escalera, el punto débil.} De los \RdPeligroTotal{} peligros que se ven en las vistas, todos
+escaleras o sus barandas, Mask2Former reconoce \RdPeligroEscalera{} como escalera. Otros \RdPeligroBaranda{} los
+ve como baranda, que la regla de categorías deja como estructura, y los \RdPeligroOtraCosa{} restantes los
+confunde con un cuadro, un muro u otro objeto. Contar la baranda como peligro subiría el acierto de
+\RdAciertoPeligro~\% a \RdPeligroConRegla~\%; lo demás es un error de la red, que necesita otra fuente, como la
+profundidad o la anotación del lugar.
+
+\paragraph{Muebles mezclados.} El firme elevado y lo que queda como otro se confunden entre sí: \RdOtroFirme{}
+objetos de otro salen como firme elevado y \RdFirmeEstructura{} de firme elevado, como estructura. Para la RCP
+pesa poco, porque ninguno de los dos es piso libre.

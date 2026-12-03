@@ -1,0 +1,8 @@
+# fotos, videos y salidas: datos personales (fotos de la casa)
+fotos/
+videos/
+resultados/
+trabajo/
+__pycache__/
+.pytest_cache/
+*.pyc

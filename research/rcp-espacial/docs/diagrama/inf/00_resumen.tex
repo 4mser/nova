@@ -1,0 +1,35 @@
+\chapter*{Resumen}
+\addcontentsline{toc}{chapter}{Resumen}
+
+Cuando alguien sufre un paro cardíaco, cada minuto sin compresiones baja su probabilidad de sobrevivir. Este
+proyecto busca que, en una casa o en una estación como NOVA Station, el sistema sepa en el acto quién está
+más cerca para comprimir, quién trae el desfibrilador (DEA), por dónde conviene ir y dónde hay espacio en el
+piso para hacer la reanimación (RCP). Para eso necesita dos cosas: un modelo del lugar y saber dónde está
+cada persona.
+
+El modelo del lugar se arma con fotos. Dos redes neuronales, que corren en Kaggle y nunca en el PC, miran cada
+foto: Mask2Former dice qué es cada píxel y MoGe-2 a qué distancia está. Un núcleo sin redes encuentra el piso,
+arma una grilla de 5~cm, busca rectángulos libres de 2,0 por 1,3~m para la RCP y escribe un grafo con forma de
+árbol: casa, planta, pieza, área y objeto. Las personas se siguen aparte, cada una con su gemelo digital y sus
+signos vitales. Si un monitor detecta un paro, un protocolo fijo escrito en código reparte los roles en
+milisegundos. Alrededor de ese protocolo trabaja un orquestador, el modelo de lenguaje Qwen3.8-27B: propone
+dónde hacer la RCP, la ruta del DEA y mensajes de coordinación. El código revisa cada propuesta antes de
+mostrarla, y el protocolo nunca la espera.
+
+Con datos reales, el núcleo procesó las \HsFotos{} fotos de un departamento de Hypersim (\HsObjetos{} objetos,
+\HsZonas{} zonas de RCP) y armó el árbol de una casa de dos plantas de HM3D con su anotación verdadera:
+\HmPiezas{} piezas, \HmAreas{} áreas, \HmObjetos{} objetos y \HmZonas{} zonas de RCP. Contra esa verdad, en
+\RdFotos{} vistas, Mask2Former acierta el piso con un IoU de \RdPisoIoU~\% y MoGe-2 se equivoca en la distancia
+un \RdProfRel~\% mediano, que baja a \RdProfRelEsc~\% si se le corrige la escala. La debilidad que más importa
+es la escalera: solo el \RdAciertoPeligro~\% de los peligros se reconoce como tal.
+
+Para medir al orquestador se armó un banco de \BcPreguntas{} preguntas cuya respuesta calcula el código. En una
+prueba corta de \QwN{} preguntas, Qwen acertó \QwSinOk{} sin pensar y \QwPenOk{} pensando, pero el banco resultó
+demasiado fácil: la revisión de Codex encontró que aceptaba una zona más chica que la pedida. En una demo de un
+paro en la casa de HM3D, el protocolo puso a alguien a comprimir a los \DmLlegaComp~s y trajo el DEA a los
+\DmLlegaDea~s. Qwen eligió bien dónde hacer la RCP, pero tardó \DmPenSegRedondo~s pensando y unos \DmSinFrio~s
+sin pensar; por eso coordina alrededor del protocolo y no decide lo urgente. La revisión en código bloqueó un
+mensaje mal dirigido, pero dejó pasar otro que habría retrasado el DEA: revisa la forma, no el sentido. Todavía
+no hay una mejora medida del orquestador; el \cref{cap:sigue} separa lo medido de lo estimado.
+
+Es un prototipo de investigación. No debe usarse en una emergencia real, donde corresponde llamar al 131.

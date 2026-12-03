@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visor en vivo</title>
+<style>
+:root{--bg:#f8fafc;--fg:#0f172a;--muted:#475569;--card:#ffffffee;--line:#e2e8f0;--acc:#0891b2;--on:#0891b2;--onfg:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0b1220;--fg:#e2e8f0;--muted:#94a3b8;--card:#111a2eee;--line:#1e293b;--acc:#22d3ee;--on:#22d3ee;--onfg:#0b1220}}
+:root[data-theme="dark"]{--bg:#0b1220;--fg:#e2e8f0;--muted:#94a3b8;--card:#111a2eee;--line:#1e293b;--acc:#22d3ee;--on:#22d3ee;--onfg:#0b1220}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0b1220;color:var(--fg);font:14px/1.45 system-ui,sans-serif;overflow:hidden}
+#escena{position:fixed;inset:0}
+.etiquetas{position:absolute;inset:0}
+#panel{position:fixed;top:12px;left:12px;width:320px;max-height:calc(100% - 24px);overflow:auto;background:var(--card);
+  border:1px solid var(--line);border-radius:14px;padding:14px 16px;backdrop-filter:blur(8px)}
+h1{font-size:1.15rem;margin:0 0 6px}h2{font-size:.95rem;margin:14px 0 6px;color:var(--muted)}
+#vivo{display:flex;gap:8px;align-items:center;color:var(--muted);margin-bottom:10px}
+.punto{width:9px;height:9px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 0 #22c55e88;animation:latido 1.6s infinite}
+@keyframes latido{70%{box-shadow:0 0 0 8px #22c55e00}100%{box-shadow:0 0 0 0 #22c55e00}}
+label{display:flex;gap:8px;align-items:center;margin:6px 0}
+select,input[type=range]{flex:1;min-width:0}
+select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:5px}
+.fila{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+button{background:transparent;color:var(--fg);border:1px solid var(--line);border-radius:999px;padding:5px 11px;cursor:pointer;font:inherit}
+button.on{background:var(--on);color:var(--onfg);border-color:var(--on)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+ol,ul{margin:0;padding-left:20px}li{margin:3px 0}
+#aristas{font-size:.85rem;color:var(--muted)}
+.nota{font-size:.78rem;color:var(--muted);margin-top:12px}
+.leyenda{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:.8rem;color:var(--muted)}
+.leyenda i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.nodo{font:600 12px system-ui,sans-serif;color:#fff;background:#0f172acc;border:1px solid #ffffff33;padding:2px 7px;border-radius:999px;white-space:nowrap;pointer-events:none}
+.rel{font:11px system-ui,sans-serif;color:#cbd5e1;background:#0f172a99;padding:1px 5px;border-radius:6px;white-space:nowrap;pointer-events:none}
+#toast{position:fixed;right:16px;bottom:16px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:12px;
+  padding:10px 14px;opacity:0;transform:translateY(8px);transition:opacity .25s,transform .25s;pointer-events:none}
+#toast.ver{opacity:1;transform:none}
+#ocultar{position:absolute;top:10px;right:10px;padding:2px 9px}
+@media (max-width:700px){#panel{top:auto;bottom:0;left:0;right:0;width:auto;max-height:42vh;border-radius:14px 14px 0 0}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="escena"></div>
+<aside id="panel">
+  <button id="ocultar" title="Ocultar panel">–</button>
+  <h1>Visor en vivo</h1>
+  <div id="vivo"><span class="punto"></span><span id="estado">conectando…</span></div>
+  <label>Resultado <select id="sel"></select></label>
+  <label><input type="checkbox" id="seguir" checked> seguir el último que llegue</label>
+  <div class="fila" id="colores">
+    <button data-color="foto" class="on">Color real</button><button data-color="cat">Categoría</button><button data-color="altura">Altura</button>
+  </div>
+  <div class="fila">
+    <label><input type="checkbox" id="verGrafo"> grafo</label>
+    <label><input type="checkbox" id="verZonas" checked> zonas RCP</label>
+    <label><input type="checkbox" id="verEtiq"> etiquetas</label>
+    <label><input type="checkbox" id="verPasos" checked> pasos</label>
+  </div>
+  <div class="fila"><button id="medir" title="Clic en dos puntos de la nube: distancia en metros">📏 Medir</button><span id="medida" class="nota" style="margin:0;align-self:center"></span></div>
+  <p class="nota" style="margin-top:0">Cuadrícula de 1 m. Pasos: verde al inicio, rojo al final.</p>
+  <label>Tamaño del punto <input type="range" id="tam" min="1" max="8" value="2"></label>
+  <div class="fila"><button id="armado" title="La nube aparece cuadro a cuadro, en el orden del video">▶ Armado</button><button id="play">▶ Recorrido</button><button id="arriba">Vista desde arriba</button><button id="inicio">Vista de la cámara</button></div>
+  <div class="leyenda" id="leyenda"></div>
+  <h2>Qué hacer</h2><ol id="ins"></ol>
+  <h2>Grafo de la escena</h2><ul id="aristas"></ul>
+  <p class="nota">Prototipo de investigación. No usar en una emergencia real: ante un paro, llama al 131.</p>
+</aside>
+<div id="toast"></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+const $ = id => document.getElementById(id);
+const cont = $('escena');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+cont.appendChild(renderer.domElement);
+const capa2d = new CSS2DRenderer();
+capa2d.domElement.className = 'etiquetas';
+cont.appendChild(capa2d.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1220);
+const cam = new THREE.PerspectiveCamera(60, 1, 0.01, 200);
+cam.position.set(0, 3, 4);
+const ctl = new OrbitControls(cam, capa2d.domElement);
+ctl.enableDamping = true;
+scene.add(new THREE.GridHelper(20, 20, 0x475569, 0x1e293b));   // celdas de 1 m
+function resize() {
+  const w = cont.clientWidth, h = cont.clientHeight;
+  renderer.setSize(w, h); capa2d.setSize(w, h);
+  cam.aspect = w / h; cam.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+// marco del piso (x derecha, y adelante, z arriba) -> three.js (y arriba, -z adelante)
+const P = (x, y, z) => new THREE.Vector3(x, z, -y);
+const CAT = ['#94a3b8', '#22c55e', '#f97316', '#3b82f6', '#ef4444', '#a855f7', '#64748b', '#eab308'];
+const NOMBRE_CAT = ['sin etiqueta', 'piso', 'blando', 'firme elevado', 'peligro', 'persona', 'estructura', 'otro'];
+const NODO = { suelo: '#22c55e', blando: '#f97316', elevado: '#3b82f6', peligro: '#ef4444', persona: '#a855f7',
+  otro: '#eab308', zona: '#06b6d4', camara: '#f8fafc', estructura: '#64748b' };
+const LIN = new Float32Array(256).map((_, v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+
+let grupo = null, puntos = null, capaGrafo = null, capaZonas = null, capaPasos = null, etiquetas = [];
+// medir: dos clics sobre la nube -> distancia en metros
+let midiendo = false, marcas = [], capaMedida = null;
+const rayo = new THREE.Raycaster(); rayo.params.Points.threshold = 0.03;
+function borrarMedida() {
+  if (capaMedida) { capaMedida.traverse(o => { if (o.isCSS2DObject) o.element.remove(); }); scene.remove(capaMedida); }
+  capaMedida = null; marcas = []; $('medida').textContent = midiendo ? 'clic en el primer punto' : '';
+}
+function puntoBajo(ev) {
+  const r = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1);
+  rayo.setFromCamera(ndc, cam);
+  const hit = puntos && rayo.intersectObject(puntos)[0];
+  return hit ? hit.point.clone() : null;
+}
+function marcar(p) {
+  if (marcas.length >= 2) borrarMedida();
+  if (!capaMedida) { capaMedida = new THREE.Group(); scene.add(capaMedida); }
+  marcas.push(p);
+  const m = new THREE.Mesh(new THREE.SphereGeometry(.035, 14, 10), new THREE.MeshBasicMaterial({ color: '#facc15', depthTest: false }));
+  m.position.copy(p); m.renderOrder = 13; capaMedida.add(m);
+  if (marcas.length === 1) { $('medida').textContent = 'clic en el segundo punto'; return; }
+  const [a, b] = marcas, d = a.distanceTo(b), dh = Math.hypot(a.x - b.x, a.z - b.z), dv = Math.abs(a.y - b.y);
+  const l = linea(a, b, '#facc15'); l.renderOrder = 13; capaMedida.add(l);
+  const d2 = document.createElement('div'); d2.className = 'nodo'; d2.style.background = '#a16207';
+  d2.textContent = `${d.toFixed(2)} m`;
+  const o = new CSS2DObject(d2); o.position.copy(a.clone().lerp(b, .5)); capaMedida.add(o);
+  $('medida').textContent = `${d.toFixed(2)} m (horizontal ${dh.toFixed(2)}, vertical ${dv.toFixed(2)})`;
+}
+let abajo = null;
+capa2d.domElement.addEventListener('pointerdown', ev => { abajo = [ev.clientX, ev.clientY]; });
+capa2d.domElement.addEventListener('pointerup', ev => {
+  if (!midiendo || !abajo || Math.hypot(ev.clientX - abajo[0], ev.clientY - abajo[1]) > 5) return;
+  const p = puntoBajo(ev);
+  if (p) marcar(p); else $('medida').textContent = 'no hay puntos ahí; acércate o agranda el punto';
+});
+let datos = null, actual = null, modoColor = 'foto', mtimes = {}, animando = null;
+
+function limpiar() {
+  if (!grupo) return;
+  scene.remove(grupo);
+  grupo.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) o.material.dispose();
+    if (o.isCSS2DObject && o.element.parentNode) o.element.remove();
+  });
+  etiquetas = [];
+}
+
+function etiqueta(texto, clase, pos) {
+  const d = document.createElement('div');
+  d.className = clase; d.textContent = texto;
+  const o = new CSS2DObject(d); o.position.copy(pos);
+  etiquetas.push(o);
+  return o;
+}
+
+function pintar() {
+  if (!datos) return;
+  const { meta, rgb, cat, xyz } = datos, c = puntos.geometry.attributes.color.array, t = new THREE.Color();
+  for (let i = 0; i < meta.n; i++) {
+    if (modoColor === 'foto') { c[3*i] = LIN[rgb[3*i]]; c[3*i+1] = LIN[rgb[3*i+1]]; c[3*i+2] = LIN[rgb[3*i+2]]; continue; }
+    if (modoColor === 'cat') t.set(CAT[cat[i]] || CAT[0]);
+    else t.setHSL((1 - Math.min(Math.max(xyz[3*i+2] / 2.2, 0), 1)) * 0.68, 0.85, 0.55);
+    c[3*i] = t.r; c[3*i+1] = t.g; c[3*i+2] = t.b;
+  }
+  puntos.geometry.attributes.color.needsUpdate = true;
+  $('leyenda').innerHTML = modoColor === 'cat'
+    ? NOMBRE_CAT.map((n, i) => `<span><i style="background:${CAT[i]}"></i>${n}</span>`).join('') : '';
+}
+
+function linea(a, b, color, encima = true) {
+  const g = new THREE.BufferGeometry().setFromPoints([a, b]);
+  const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color, depthTest: !encima, transparent: true, opacity: .9 }));
+  l.renderOrder = 10;
+  return l;
+}
+
+function construir() {
+  limpiar();
+  const { meta, xyz, estado } = datos, n = meta.n;
+  grupo = new THREE.Group(); scene.add(grupo);
+  const pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { pos[3*i] = xyz[3*i]; pos[3*i+1] = xyz[3*i+2]; pos[3*i+2] = -xyz[3*i+1]; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  puntos = new THREE.Points(g, new THREE.PointsMaterial({ size: $('tam').value * 0.006, vertexColors: true }));
+  grupo.add(puntos);
+  pintar();
+
+  // grafo: nodos en su posicion 3D, siempre visibles encima de la nube
+  capaGrafo = new THREE.Group(); grupo.add(capaGrafo);
+  const posNodo = {}, nombreNodo = {};
+  for (const nd of estado.grafo?.nodos ?? []) {
+    const p = P(...nd.pos); posNodo[nd.id] = p; nombreNodo[nd.id] = nd.nombre;
+    const r = nd.categoria === 'persona' ? .11 : nd.categoria === 'zona' ? .09 : .065;
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14),
+      new THREE.MeshBasicMaterial({ color: NODO[nd.categoria] || '#eab308', depthTest: false }));
+    m.position.copy(p); m.renderOrder = 11; capaGrafo.add(m);
+    const e = etiqueta(nd.nombre, 'nodo', p.clone().add(new THREE.Vector3(0, r + .08, 0)));
+    e.element.style.borderColor = NODO[nd.categoria] || '#eab308';
+    capaGrafo.add(e);
+  }
+  const lista = [];
+  for (const a of estado.grafo?.aristas ?? []) {
+    const pa = posNodo[a.de], pb = posNodo[a.a];
+    if (!pa || !pb) continue;
+    const color = a.rel.startsWith('peligro') ? '#ef4444' : a.rel.startsWith('a ') ? '#22d3ee'
+      : a.rel === 'sobre' ? '#e2e8f0' : '#64748b';
+    capaGrafo.add(linea(pa, pb, color));
+    if (a.rel !== 'junto a' && a.rel !== 'en') capaGrafo.add(etiqueta(a.rel, 'rel', pa.clone().lerp(pb, .5)));
+    lista.push(`<li>${nombreNodo[a.de]} <b>${a.rel}</b> ${nombreNodo[a.a]}</li>`);
+  }
+  $('aristas').innerHTML = lista.join('') || '<li>sin aristas</li>';
+
+  // zonas de RCP sobre el piso
+  capaZonas = new THREE.Group(); grupo.add(capaZonas);
+  (estado.candidatos_rcp || []).forEach((z, i) => {
+    const pts = z.esquinas.map(([x, y]) => P(x, y, .015));
+    const forma = new THREE.Shape(z.esquinas.map(([x, y]) => new THREE.Vector2(x, y)));
+    const plano = new THREE.Mesh(new THREE.ShapeGeometry(forma),
+      new THREE.MeshBasicMaterial({ color: '#06b6d4', transparent: true, opacity: i ? .12 : .28, side: THREE.DoubleSide, depthWrite: false }));
+    plano.rotation.x = -Math.PI / 2; plano.position.y = .012;   // Shape en (x, y) del piso -> plano horizontal
+    capaZonas.add(plano);
+    const borde = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color: i ? '#a5f3fc' : '#06b6d4' }));
+    capaZonas.add(borde);
+  });
+
+  // recorrido de la camara: linea tenue + un punto por paso (verde al inicio, rojo al final)
+  capaPasos = new THREE.Group(); grupo.add(capaPasos);
+  if (meta.camaras.length > 1) {
+    const ptsC = meta.camaras.map(c => P(...c));
+    capaPasos.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ptsC),
+      new THREE.LineBasicMaterial({ color: '#f8fafc', transparent: true, opacity: .35 })));
+    const bola = new THREE.SphereGeometry(.04, 12, 8), col = new THREE.Color();
+    ptsC.forEach((p, i) => {
+      col.setHSL(.33 * (1 - i / (ptsC.length - 1)), .9, .5);
+      const m = new THREE.Mesh(bola, new THREE.MeshBasicMaterial({ color: col.clone() }));
+      m.position.copy(p); capaPasos.add(m);
+    });
+  }
+  aplicarVisibilidad();
+  $('ins').innerHTML = (estado.instrucciones || []).map(t => `<li>${t.replace(/</g, '&lt;')}</li>`).join('');
+}
+
+function aplicarVisibilidad() {
+  if (capaPasos) capaPasos.visible = $('verPasos').checked;
+  if (capaGrafo) capaGrafo.visible = $('verGrafo').checked;
+  if (capaZonas) capaZonas.visible = $('verZonas').checked;
+  for (const e of etiquetas) e.element.style.display = $('verEtiq').checked && $('verGrafo').checked ? '' : 'none';
+}
+
+function centro() {
+  const { min, max } = datos.meta;
+  return P((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, 0.4);
+}
+function vistaCamara() {
+  pararRecorrido();
+  const c = datos.meta.camaras[0] || [0, 0, 1.4];
+  const t = centro();
+  cam.position.copy(P(c[0], c[1] - .6, c[2] + .5));
+  ctl.target.copy(t); ctl.update();
+}
+function vistaArriba() {
+  pararRecorrido();
+  const t = centro(), { min, max } = datos.meta;
+  const lado = Math.max(max[0] - min[0], max[1] - min[1], 2);
+  cam.position.set(t.x, lado * 1.2 + 1, t.z + .01);
+  ctl.target.set(t.x, 0, t.z); ctl.update();
+}
+
+function pararRecorrido() { animando = null; $('play').textContent = '▶ Recorrido'; $('play').classList.remove('on'); }
+function recorrido() {
+  if (animando) return pararRecorrido();
+  const cams = datos.meta.camaras.map(c => P(...c));
+  const t = centro();
+  const dur = cams.length > 1 ? Math.max(8, cams.length * .4) : 12;
+  const t0 = performance.now();
+  animando = ahora => {
+    const u = ((ahora - t0) / 1000 / dur) % 1;
+    if (cams.length > 1) {
+      const f = u * (cams.length - 1), i = Math.floor(f);
+      cam.position.copy(cams[i]).lerp(cams[Math.min(i + 1, cams.length - 1)], f - i);
+    } else {  // una sola foto: vuelta alrededor de la escena
+      const r = Math.max(2.5, t.distanceTo(cams[0] || P(0, 0, 1.4)));
+      cam.position.set(t.x + r * Math.sin(u * 2 * Math.PI), 1.6, t.z + r * Math.cos(u * 2 * Math.PI));
+    }
+    ctl.target.copy(t);
+  };
+  $('play').textContent = '■ Detener'; $('play').classList.add('on');
+}
+
+// armado: la nube aparece cuadro a cuadro (visor.json trae 'cortes' = puntos acumulados hasta cada cuadro)
+let armando = null, marcaCam = null;
+function pararArmado() {
+  armando = null;
+  if (puntos) puntos.geometry.setDrawRange(0, Infinity);
+  if (marcaCam) { marcaCam.parent?.remove(marcaCam); marcaCam = null; }
+  $('armado').textContent = '▶ Armado'; $('armado').classList.remove('on');
+}
+function armado() {
+  if (armando) return pararArmado();
+  const cortes = datos.meta.cortes;
+  if (!cortes || !cortes.length) return toast('Este resultado no trae el orden de los cuadros (solo los escaneos v2)');
+  const cams = datos.meta.camaras.map(c => P(...c));
+  const S = cortes.length, dur = Math.max(10, S * 0.35), t0 = performance.now();
+  marcaCam = new THREE.Mesh(new THREE.SphereGeometry(.07, 16, 12), new THREE.MeshBasicMaterial({ color: '#f43f5e', depthTest: false }));
+  marcaCam.renderOrder = 12; grupo.add(marcaCam);
+  armando = ahora => {
+    const u = Math.min((ahora - t0) / 1000 / dur, 1), k = Math.min(Math.floor(u * S), S - 1);
+    puntos.geometry.setDrawRange(0, cortes[k]);
+    if (cams[k]) marcaCam.position.copy(cams[k]);
+    $('estado').textContent = `armado: cuadro ${k + 1} de ${S}`;
+    if (u >= 1) pararArmado();
+  };
+  $('armado').textContent = '■ Detener'; $('armado').classList.add('on');
+}
+
+async function abrir(nombre) {
+  if (armando) pararArmado();
+  const base = `/resultados/${encodeURIComponent(nombre)}/`;
+  const [meta, buf, estado] = await Promise.all([
+    fetch(base + 'visor.json').then(r => r.json()),
+    fetch(base + 'visor_nube.bin').then(r => r.arrayBuffer()),
+    fetch(base + 'estado_del_mundo.json').then(r => r.json())]);
+  const n = meta.n;
+  datos = { meta, estado, xyz: new Float32Array(buf, 0, n * 3), rgb: new Uint8Array(buf, n * 12, n * 3), cat: new Uint8Array(buf, n * 15, n) };
+  const primera = actual !== nombre;
+  actual = nombre;
+  $('sel').value = nombre;
+  construir();
+  if (primera) vistaCamara();
+}
+
+function toast(t) {
+  const el = $('toast'); el.textContent = t; el.classList.add('ver');
+  clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove('ver'), 3500);
+}
+
+async function sondeo() {
+  try {
+    const lista = await fetch('/api/resultados').then(r => r.json());
+    const sel = $('sel'), previo = sel.value;
+    sel.innerHTML = lista.filter(f => f.visor).map(f =>
+      `<option value="${f.nombre}">${f.nombre} · ${f.tipo} · ${new Date(f.mtime * 1000).toLocaleTimeString()}</option>`).join('');
+    if (previo) sel.value = previo;
+    const listos = lista.filter(f => f.visor);
+    const ultimo = listos[0];
+    if (ultimo && (!actual || ($('seguir').checked && ultimo.nombre !== actual && ultimo.mtime > (mtimes[actual] || 0)))) {
+      await abrir(ultimo.nombre);
+      if (Object.keys(mtimes).length) toast('Nuevo resultado: ' + ultimo.nombre);
+    } else if (actual) {  // el mismo resultado se recalculo
+      const f = listos.find(x => x.nombre === actual);
+      if (f && mtimes[actual] && f.mtime > mtimes[actual]) { await abrir(actual); toast('Actualizado: ' + actual); }
+    }
+    for (const f of listos) mtimes[f.nombre] = f.mtime;
+    const est = await fetch('/api/estado').then(r => r.json());
+    $('estado').textContent = est.msg ? `${est.msg} · ${new Date(est.t * 1000).toLocaleTimeString()}`
+      : (actual ? 'en vivo · esperando resultados nuevos' : 'esperando el primer resultado…');
+  } catch (e) {
+    $('estado').textContent = 'sin conexión con visor.py';
+  }
+}
+
+$('sel').onchange = e => { $('seguir').checked = false; abrir(e.target.value); };
+$('colores').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  modoColor = b.dataset.color;
+  for (const x of $('colores').children) x.classList.toggle('on', x === b);
+  pintar();
+};
+for (const id of ['verGrafo', 'verZonas', 'verEtiq']) $(id).onchange = aplicarVisibilidad;
+$('tam').oninput = () => { if (puntos) puntos.material.size = $('tam').value * 0.006; };
+$('play').onclick = () => datos && recorrido();
+$('armado').onclick = () => datos && armado();
+$('medir').onclick = () => {
+  midiendo = !midiendo; $('medir').classList.toggle('on', midiendo); borrarMedida();
+};
+$('verPasos').onchange = aplicarVisibilidad;
+$('arriba').onclick = () => datos && vistaArriba();
+$('inicio').onclick = () => datos && vistaCamara();
+$('ocultar').onclick = () => {
+  const p = $('panel'), oculto = p.dataset.oculto === '1';
+  for (const el of p.children) if (el.id !== 'ocultar') el.style.display = oculto ? '' : 'none';
+  p.dataset.oculto = oculto ? '0' : '1'; $('ocultar').textContent = oculto ? '–' : '+';
+};
+
+renderer.setAnimationLoop(ahora => {
+  if (animando) animando(ahora);
+  if (armando) armando(ahora);
+  ctl.update();
+  renderer.render(scene, cam);
+  capa2d.render(scene, cam);
+});
+sondeo();
+setInterval(sondeo, 2500);
+</script>
+</body>
+</html>
