@@ -1,0 +1,15 @@
+# PC side: geometry, rules, pages and tests (no neural networks run here)
+numpy>=2
+scipy
+matplotlib
+pillow
+opencv-python
+pytest
+
+# Optional, only for some scripts:
+# h5py             publico/hypersim.py (Hypersim scenes)
+# trimesh pyrender publico/hm3d.py, publico/hm3d_fotos.py, orquestador/video_demo.py
+# imageio-ffmpeg   orquestador/video_demo.py
+# plotly           3D view in estado_mundo.py
+# pyyaml           depto/validar.py
+# kaggle           launchers that push the kernels (the models run on Kaggle, not here)
